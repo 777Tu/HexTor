@@ -10,13 +10,10 @@
 
 namespace {
 constexpr const char* LOG_TAG = "DeepOnionNative";
-std::unique_ptr<deeponion::Socks5Relay> g_relay;
 
 deeponion::Socks5Relay& relay_instance() {
-    if (!g_relay) {
-        g_relay = std::make_unique<deeponion::Socks5Relay>();
-    }
-    return *g_relay;
+    static deeponion::Socks5Relay instance;
+    return instance;
 }
 
 std::string jstring_to_std(JNIEnv* env, jstring jstr) {
@@ -56,10 +53,8 @@ Java_com_example_nativebridge_OnionNativeEngine_nativeStopRelay(
     JNIEnv* /* env */,
     jobject /* thiz */
 ) {
-    if (g_relay) {
-        g_relay->stop();
-        __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "C++ relay stopped");
-    }
+    relay_instance().stop();
+    __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "C++ relay stopped");
 }
 
 JNIEXPORT void JNICALL
@@ -83,7 +78,7 @@ Java_com_example_nativebridge_OnionNativeEngine_nativeIsRelayRunning(
     JNIEnv* /* env */,
     jobject /* thiz */
 ) {
-    return (g_relay && g_relay->is_running()) ? JNI_TRUE : JNI_FALSE;
+    return relay_instance().is_running() ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT jstring JNICALL

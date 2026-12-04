@@ -72,9 +72,11 @@ void parse_host_port(const std::string& authority, int default_port, std::string
 std::string json_escape(const std::string& s) {
     std::string out;
     out.reserve(s.size() + 4);
-    for (char c : s) {
+    for (unsigned char uc : s) {
+        if (uc < 0x20 || uc > 0x7E) continue;
+        char c = static_cast<char>(uc);
         if (c == '"' || c == '\\') out.push_back('\\');
-        if (static_cast<unsigned char>(c) >= 0x20) out.push_back(c);
+        out.push_back(c);
     }
     return out;
 }
@@ -396,7 +398,9 @@ void Socks5Relay::handle_client(int client_fd) {
             if (host_pos != std::string::npos) {
                 auto val_start = host_pos + 7;
                 auto val_end = req_head.find("\r\n", val_start);
-                std::string host_val = req_head.substr(val_start, val_end - val_start);
+                std::string host_val = (val_end == std::string::npos)
+                    ? req_head.substr(val_start)
+                    : req_head.substr(val_start, val_end - val_start);
                 while (!host_val.empty() && host_val.front() == ' ') host_val.erase(host_val.begin());
                 parse_host_port(host_val, 80, target_host, target_port);
             }

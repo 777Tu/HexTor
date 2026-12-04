@@ -17,6 +17,7 @@ import com.example.data.repository.BrowserRepository
 import com.example.data.repository.RawPageInspection
 import com.example.nativebridge.OnionNativeEngine
 import com.example.nativebridge.RelayTelemetry
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -50,7 +51,25 @@ data class BrowserUiState(
     val tabs: List<BrowserTab> = listOf(BrowserTab()),
     val activeTabIndex: Int = 0,
     val addressBarText: String = "",
-    val telemetry: RelayTelemetry = OnionNativeEngine.getTelemetry(),
+    val telemetry: RelayTelemetry = RelayTelemetry(
+        engineName = if (OnionNativeEngine.isNativeLoaded) "C++17 Native POSIX/SOCKS5" else "Kotlin/JVM Relay",
+        isNativeCpp = OnionNativeEngine.isNativeLoaded,
+        running = false,
+        localPort = 0,
+        useTorSocks = false,
+        socksHost = "127.0.0.1",
+        socksPort = 9050,
+        bytesIn = 0L,
+        bytesOut = 0L,
+        totalConnections = 0L,
+        activeStreams = 0L,
+        circuitId = 0L,
+        epoch = 1L,
+        guardHop = "----",
+        middleHop = "----",
+        exitHop = "----",
+        lastTarget = "none",
+    ),
     val torSocksReachable: Boolean = false,
     val statusBanner: String? = null,
     val sslPrompt: SslWarningPrompt? = null,
@@ -99,40 +118,57 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         }
         viewModelScope.launch {
             settings.collect { currentSettings ->
-                val port = withContext(Dispatchers.IO) {
-                    repository.startOrSyncRelay(currentSettings)
-                }
-                val torUp = withContext(Dispatchers.IO) {
-                    repository.checkSocksDaemonReachable(
-                        currentSettings.socksHost,
-                        currentSettings.socksPort,
-                    )
-                }
-                _uiState.update {
-                    it.copy(
-                        telemetry = repository.getTelemetry().copy(
-                            localPort = if (port > 0) port else it.telemetry.localPort,
-                        ),
-                        torSocksReachable = torUp,
-                    )
+                try {
+                    val port = withContext(Dispatchers.IO) {
+                        repository.startOrSyncRelay(currentSettings)
+                    }
+                    // Apply WebView ProxyController strictly on Main thread
+                    repository.applyWebViewProxy(port)
+                    val torUp = withContext(Dispatchers.IO) {
+                        repository.checkSocksDaemonReachable(
+                            currentSettings.socksHost,
+                            currentSettings.socksPort,
+                        )
+                    }
+                    val telemetry = withContext(Dispatchers.IO) {
+                        repository.getTelemetry()
+                    }
+                    _uiState.update {
+                        it.copy(
+                            telemetry = telemetry.copy(
+                                localPort = if (port > 0) port else telemetry.localPort,
+                            ),
+                            torSocksReachable = torUp,
+                        )
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
                 }
             }
         }
         viewModelScope.launch {
             while (true) {
                 delay(2000)
-                val currentSettings = settings.value
-                val torUp = withContext(Dispatchers.IO) {
-                    repository.checkSocksDaemonReachable(
-                        currentSettings.socksHost,
-                        currentSettings.socksPort,
-                    )
-                }
-                _uiState.update {
-                    it.copy(
-                        telemetry = repository.getTelemetry(),
-                        torSocksReachable = torUp,
-                    )
+                try {
+                    val currentSettings = settings.value
+                    val (torUp, telemetry) = withContext(Dispatchers.IO) {
+                        val up = repository.checkSocksDaemonReachable(
+                            currentSettings.socksHost,
+                            currentSettings.socksPort,
+                        )
+                        val tel = repository.getTelemetry()
+                        up to tel
+                    }
+                    _uiState.update {
+                        it.copy(
+                            telemetry = telemetry,
+                            torSocksReachable = torUp,
+                        )
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
                 }
             }
         }

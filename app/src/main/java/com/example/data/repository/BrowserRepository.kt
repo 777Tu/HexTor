@@ -1,9 +1,11 @@
 package com.example.data.repository
 
 import android.content.Context
+import android.util.Log
 import android.webkit.CookieManager
 import android.webkit.WebStorage
 import android.webkit.WebView
+import androidx.core.content.ContextCompat
 import androidx.webkit.ProxyConfig
 import androidx.webkit.ProxyController
 import androidx.webkit.WebViewFeature
@@ -24,7 +26,6 @@ import okhttp3.Request
 import java.net.InetSocketAddress
 import java.net.Proxy
 import java.net.URLEncoder
-import java.util.concurrent.Executor
 import java.util.concurrent.TimeUnit
 
 data class RawPageInspection(
@@ -133,28 +134,34 @@ class BrowserRepository(private val context: Context) {
 
     fun startOrSyncRelay(settings: BrowserSettings): Int {
         val useTor = settings.routingMode == RoutingMode.TOR_SOCKS5
-        val port = if (OnionNativeEngine.isRelayRunning()) {
+        return if (OnionNativeEngine.isRelayRunning()) {
             OnionNativeEngine.updateUpstream(settings.socksHost, settings.socksPort, useTor)
             OnionNativeEngine.getTelemetry().localPort
         } else {
             OnionNativeEngine.startRelay(0, settings.socksHost, settings.socksPort, useTor)
         }
-        applyWebViewProxy(port)
-        return port
     }
 
+    /**
+     * Must be called on the Android Main (UI) thread because Chromium's ProxyController
+     * initializes WebView provider state and enforces UI-thread affinity.
+     */
     fun applyWebViewProxy(localPort: Int) {
         if (localPort <= 0) return
-        if (WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
-            val proxyConfig = ProxyConfig.Builder()
-                .addProxyRule("127.0.0.1:$localPort")
-                .addDirect()
-                .build()
-            ProxyController.getInstance().setProxyOverride(
-                proxyConfig,
-                Executor { it.run() },
-                {},
-            )
+        try {
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
+                val proxyConfig = ProxyConfig.Builder()
+                    .addProxyRule("http://127.0.0.1:$localPort")
+                    .addDirect()
+                    .build()
+                ProxyController.getInstance().setProxyOverride(
+                    proxyConfig,
+                    ContextCompat.getMainExecutor(context),
+                    {},
+                )
+            }
+        } catch (t: Throwable) {
+            Log.e("BrowserRepository", "Failed to apply WebView ProxyOverride", t)
         }
     }
 

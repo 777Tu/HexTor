@@ -60,17 +60,16 @@ jobs:
               -dname "CN=Android Debug,O=Android,C=US"
           fi
 
-      - name: Make gradlew executable
-        run: chmod +x gradlew
-
-      - name: Setup Gradle cache
+      - name: Setup Gradle 9.3.1
         uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
 
       - name: Run unit tests
-        run: ./gradlew :app:testDebugUnitTest --tests "com.example.OnionEngineUnitTest" --tests "com.example.ExampleUnitTest" -PforceNativeBuild=true --no-daemon
+        run: gradle :app:testDebugUnitTest --tests "com.example.OnionEngineUnitTest" --tests "com.example.ExampleUnitTest" -PforceNativeBuild=true --no-daemon
 
       - name: Build installable Debug APK (with C++17 native libs)
-        run: ./gradlew :app:assembleDebug -PforceNativeBuild=true --no-daemon
+        run: gradle :app:assembleDebug -PforceNativeBuild=true --no-daemon
 
       - name: Prepare APK artifact
         run: |
@@ -86,8 +85,9 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           echo "$KEYSTORE_BASE64" | base64 -d > my-upload-key.jks
-          ./gradlew :app:assembleRelease -PforceNativeBuild=true --no-daemon
-          cp app/build/outputs/apk/release/app-release.apk dist/DeepOnion-release.apk
+          gradle :app:assembleRelease -PforceNativeBuild=true --no-daemon
+          RELEASE_APK="$(find app/build/outputs/apk/release -name '*.apk' | head -n 1)"
+          cp "$RELEASE_APK" dist/DeepOnion-release.apk
 
       - name: Upload APK Artifact for download & install
         uses: actions/upload-artifact@v4

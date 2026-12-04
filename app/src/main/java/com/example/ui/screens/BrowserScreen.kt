@@ -4,13 +4,10 @@ import android.annotation.SuppressLint
 import android.content.Intent
 import android.net.Uri
 import android.net.http.SslError
-import android.os.Build
 import android.view.ViewGroup
-import android.webkit.CookieManager
 import android.webkit.SslErrorHandler
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
-import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
@@ -30,26 +27,23 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.AlternateEmail
 import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Close
@@ -68,9 +62,10 @@ import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Splitscreen
+import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Translate
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -106,16 +101,20 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.example.R
 import com.example.data.local.BookmarkEntity
 import com.example.data.preferences.BrowserSettings
 import com.example.privacy.WebSpoofingEngine
+import com.example.privacy.WebViewHardening
 import com.example.tor.EmbeddedTorLifecycle
 import com.example.ui.BrowserTab
 import com.example.ui.BrowserUiState
@@ -135,10 +134,13 @@ fun BrowserScreen(
     onOpenTabs: () -> Unit,
     onOpenCircuit: () -> Unit,
     onOpenVault: () -> Unit,
+    onOpenFootprint: () -> Unit,
+    onOpenSpoofing: () -> Unit,
     onOpenSettings: () -> Unit,
 ) {
     val activeTab = uiState.activeTab
     val focusManager = LocalFocusManager.current
+    @Suppress("DEPRECATION")
     val clipboard = LocalClipboardManager.current
     val snackbarHostState = remember { SnackbarHostState() }
     var menuExpanded by remember { mutableStateOf(false) }
@@ -178,7 +180,6 @@ fun BrowserScreen(
                 OmniboxBar(
                     urlText = uiState.addressBarText,
                     activeTab = activeTab,
-                    uiState = uiState,
                     settings = settings,
                     isBookmarked = isBookmarked,
                     menuExpanded = menuExpanded,
@@ -199,6 +200,8 @@ fun BrowserScreen(
                     },
                     onOpenVault = onOpenVault,
                     onOpenCircuit = onOpenCircuit,
+                    onOpenFootprint = onOpenFootprint,
+                    onOpenSpoofing = onOpenSpoofing,
                     onOpenSettings = onOpenSettings,
                     viewModel = viewModel,
                 )
@@ -235,20 +238,14 @@ fun BrowserScreen(
             BrowserBottomBar(
                 canGoBack = activeTab.canGoBack || activeTab.url.isNotBlank(),
                 canGoForward = activeTab.canGoForward,
-                splitActive = uiState.splitActive,
                 tabCount = uiState.tabs.size,
+                spoofEnabled = settings.spoofConfig.enabled,
                 onBack = { viewModel.goBack() },
                 onForward = { viewModel.goForward() },
                 onHome = { viewModel.goHomeInActiveTab() },
-                onSplitToggle = {
-                    if (uiState.splitActive) {
-                        viewModel.exitSplitViewKeepingActive()
-                    } else {
-                        viewModel.addNewBlankTab(joinSplit = true)
-                    }
-                },
                 onBurn = { viewModel.burnIdentityAndRotateCircuit() },
                 onTabs = onOpenTabs,
+                onFootprint = onOpenFootprint,
                 onSettings = onOpenSettings,
             )
         },
@@ -258,28 +255,17 @@ fun BrowserScreen(
                 .fillMaxSize()
                 .padding(innerPadding),
         ) {
-            if (uiState.splitActive) {
-                SplitViewWorkspace(
-                    uiState = uiState,
-                    settings = settings,
-                    bookmarks = bookmarks,
-                    viewModel = viewModel,
-                    onOpenCircuit = onOpenCircuit,
-                    onOpenVault = onOpenVault,
-                    onOpenSettings = onOpenSettings,
-                )
-            } else {
-                TabPaneBody(
-                    tab = activeTab,
-                    uiState = uiState,
-                    settings = settings,
-                    bookmarks = bookmarks,
-                    viewModel = viewModel,
-                    onOpenCircuit = onOpenCircuit,
-                    onOpenVault = onOpenVault,
-                    onOpenSettings = onOpenSettings,
-                )
-            }
+            TabPaneBody(
+                tab = activeTab,
+                uiState = uiState,
+                settings = settings,
+                bookmarks = bookmarks,
+                viewModel = viewModel,
+                onOpenCircuit = onOpenCircuit,
+                onOpenVault = onOpenVault,
+                onOpenFootprint = onOpenFootprint,
+                onOpenSpoofing = onOpenSpoofing,
+            )
         }
     }
 
@@ -311,7 +297,6 @@ fun BrowserScreen(
 private fun OmniboxBar(
     urlText: String,
     activeTab: BrowserTab,
-    uiState: BrowserUiState,
     settings: BrowserSettings,
     isBookmarked: Boolean,
     menuExpanded: Boolean,
@@ -324,6 +309,8 @@ private fun OmniboxBar(
     onCopyUrl: () -> Unit,
     onOpenVault: () -> Unit,
     onOpenCircuit: () -> Unit,
+    onOpenFootprint: () -> Unit,
+    onOpenSpoofing: () -> Unit,
     onOpenSettings: () -> Unit,
     viewModel: BrowserViewModel,
 ) {
@@ -475,15 +462,10 @@ private fun OmniboxBar(
                 expanded = menuExpanded,
                 activeTab = activeTab,
                 settings = settings,
-                spoofEnabled = settings.spoofConfig.enabled,
                 onDismiss = { onMenuExpandedChange(false) },
                 onNewTab = {
                     onMenuExpandedChange(false)
-                    viewModel.addNewBlankTab(joinSplit = false)
-                },
-                onJoinSplitPane = {
-                    onMenuExpandedChange(false)
-                    viewModel.addNewBlankTab(joinSplit = true)
+                    viewModel.addNewBlankTab()
                 },
                 onZoomDelta = { viewModel.adjustPageZoom(it) },
                 onZoomReset = { viewModel.resetPageZoom() },
@@ -507,8 +489,13 @@ private fun OmniboxBar(
                     onMenuExpandedChange(false)
                     onCopyUrl()
                 },
-                onToggleSpoof = {
-                    viewModel.setSpoofEnabled(!settings.spoofConfig.enabled)
+                onOpenFootprint = {
+                    onMenuExpandedChange(false)
+                    onOpenFootprint()
+                },
+                onOpenSpoofing = {
+                    onMenuExpandedChange(false)
+                    onOpenSpoofing()
                 },
                 onOpenVault = {
                     onMenuExpandedChange(false)
@@ -532,10 +519,8 @@ private fun BrowserOverflowDropdown(
     expanded: Boolean,
     activeTab: BrowserTab,
     settings: BrowserSettings,
-    spoofEnabled: Boolean,
     onDismiss: () -> Unit,
     onNewTab: () -> Unit,
-    onJoinSplitPane: () -> Unit,
     onZoomDelta: (Int) -> Unit,
     onZoomReset: () -> Unit,
     onOpenTranslate: () -> Unit,
@@ -543,7 +528,8 @@ private fun BrowserOverflowDropdown(
     onToggleInspector: () -> Unit,
     onOpenFind: () -> Unit,
     onCopyUrl: () -> Unit,
-    onToggleSpoof: () -> Unit,
+    onOpenFootprint: () -> Unit,
+    onOpenSpoofing: () -> Unit,
     onOpenVault: () -> Unit,
     onOpenCircuit: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -552,11 +538,10 @@ private fun BrowserOverflowDropdown(
         expanded = expanded,
         onDismissRequest = onDismiss,
         modifier = Modifier
-            .widthIn(min = 248.dp)
+            .widthIn(min = 256.dp)
             .background(MaterialTheme.colorScheme.surface)
             .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(4.dp)),
     ) {
-        // Inline Zoom Control Row
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -608,12 +593,6 @@ private fun BrowserOverflowDropdown(
             modifier = Modifier.testTag("menu_new_tab"),
         )
         DropdownMenuItem(
-            text = { Text("Join Split Pane") },
-            leadingIcon = { Icon(Icons.Filled.Splitscreen, contentDescription = null, modifier = Modifier.size(18.dp)) },
-            onClick = onJoinSplitPane,
-            modifier = Modifier.testTag("menu_join_split"),
-        )
-        DropdownMenuItem(
             text = { Text("Translate Page / Text") },
             leadingIcon = { Icon(Icons.Filled.Translate, contentDescription = null, tint = DeepCyan, modifier = Modifier.size(18.dp)) },
             onClick = onOpenTranslate,
@@ -628,7 +607,7 @@ private fun BrowserOverflowDropdown(
             )
         }
         DropdownMenuItem(
-            text = { Text("Web Inspector (Eruda)") },
+            text = { Text("Web Inspector (Chrome DevTools)") },
             leadingIcon = { Icon(Icons.Filled.BugReport, contentDescription = null, tint = TerminalEmerald, modifier = Modifier.size(18.dp)) },
             onClick = onToggleInspector,
             modifier = Modifier.testTag("menu_inspector"),
@@ -653,20 +632,26 @@ private fun BrowserOverflowDropdown(
         DropdownMenuItem(
             text = {
                 Text(
-                    text = if (spoofEnabled) "Spoof Shield: ON" else "Spoof Shield: OFF",
-                    color = if (spoofEnabled) TerminalEmerald else BurnCrimson,
+                    text = "Website Footprint & Leaks",
+                    color = if (settings.spoofConfig.enabled) TerminalEmerald else BurnCrimson,
                 )
             },
             leadingIcon = {
                 Icon(
-                    Icons.Filled.Security,
+                    Icons.Filled.Shield,
                     contentDescription = null,
-                    tint = if (spoofEnabled) TerminalEmerald else BurnCrimson,
+                    tint = if (settings.spoofConfig.enabled) TerminalEmerald else BurnCrimson,
                     modifier = Modifier.size(18.dp),
                 )
             },
-            onClick = onToggleSpoof,
-            modifier = Modifier.testTag("menu_toggle_spoof"),
+            onClick = onOpenFootprint,
+            modifier = Modifier.testTag("menu_footprint"),
+        )
+        DropdownMenuItem(
+            text = { Text("Spoofing Studio") },
+            leadingIcon = { Icon(Icons.Filled.Tune, contentDescription = null, tint = DeepCyan, modifier = Modifier.size(18.dp)) },
+            onClick = onOpenSpoofing,
+            modifier = Modifier.testTag("menu_spoofing"),
         )
         DropdownMenuItem(
             text = { Text("Vault & Temp Mail") },
@@ -681,200 +666,11 @@ private fun BrowserOverflowDropdown(
             modifier = Modifier.testTag("menu_circuit"),
         )
         DropdownMenuItem(
-            text = { Text("Settings & Spoofing") },
+            text = { Text("Browser Settings") },
             leadingIcon = { Icon(Icons.Filled.Settings, contentDescription = null, modifier = Modifier.size(18.dp)) },
             onClick = onOpenSettings,
             modifier = Modifier.testTag("menu_settings"),
         )
-    }
-}
-
-@Composable
-private fun SplitViewWorkspace(
-    uiState: BrowserUiState,
-    settings: BrowserSettings,
-    bookmarks: List<BookmarkEntity>,
-    viewModel: BrowserViewModel,
-    onOpenCircuit: () -> Unit,
-    onOpenVault: () -> Unit,
-    onOpenSettings: () -> Unit,
-) {
-    val panes = uiState.splitTabIds.mapNotNull { id -> uiState.tabs.find { it.id == id } }
-    if (panes.size < 2) {
-        TabPaneBody(
-            tab = uiState.activeTab,
-            uiState = uiState,
-            settings = settings,
-            bookmarks = bookmarks,
-            viewModel = viewModel,
-            onOpenCircuit = onOpenCircuit,
-            onOpenVault = onOpenVault,
-            onOpenSettings = onOpenSettings,
-        )
-        return
-    }
-
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val isWide = maxWidth >= 600.dp
-        if (isWide) {
-            if (panes.size == 2) {
-                Row(modifier = Modifier.fillMaxSize()) {
-                    panes.forEach { pane ->
-                        SplitPaneFrame(
-                            pane = pane,
-                            isFocused = pane.id == uiState.activeTab.id,
-                            uiState = uiState,
-                            settings = settings,
-                            bookmarks = bookmarks,
-                            viewModel = viewModel,
-                            onFocus = { viewModel.focusTabById(pane.id) },
-                            onClosePane = { viewModel.toggleTabInSplitView(pane.id) },
-                            onOpenCircuit = onOpenCircuit,
-                            onOpenVault = onOpenVault,
-                            onOpenSettings = onOpenSettings,
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxSize(),
-                        )
-                    }
-                }
-            } else {
-                val topRow = panes.take(2)
-                val bottomRow = panes.drop(2)
-                Column(modifier = Modifier.fillMaxSize()) {
-                    Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                        topRow.forEach { pane ->
-                            SplitPaneFrame(
-                                pane = pane,
-                                isFocused = pane.id == uiState.activeTab.id,
-                                uiState = uiState,
-                                settings = settings,
-                                bookmarks = bookmarks,
-                                viewModel = viewModel,
-                                onFocus = { viewModel.focusTabById(pane.id) },
-                                onClosePane = { viewModel.toggleTabInSplitView(pane.id) },
-                                onOpenCircuit = onOpenCircuit,
-                                onOpenVault = onOpenVault,
-                                onOpenSettings = onOpenSettings,
-                                modifier = Modifier.weight(1f).fillMaxSize(),
-                            )
-                        }
-                    }
-                    Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                        bottomRow.forEach { pane ->
-                            SplitPaneFrame(
-                                pane = pane,
-                                isFocused = pane.id == uiState.activeTab.id,
-                                uiState = uiState,
-                                settings = settings,
-                                bookmarks = bookmarks,
-                                viewModel = viewModel,
-                                onFocus = { viewModel.focusTabById(pane.id) },
-                                onClosePane = { viewModel.toggleTabInSplitView(pane.id) },
-                                onOpenCircuit = onOpenCircuit,
-                                onOpenVault = onOpenVault,
-                                onOpenSettings = onOpenSettings,
-                                modifier = Modifier.weight(1f).fillMaxSize(),
-                            )
-                        }
-                    }
-                }
-            }
-        } else {
-            Column(modifier = Modifier.fillMaxSize()) {
-                panes.forEach { pane ->
-                    SplitPaneFrame(
-                        pane = pane,
-                        isFocused = pane.id == uiState.activeTab.id,
-                        uiState = uiState,
-                        settings = settings,
-                        bookmarks = bookmarks,
-                        viewModel = viewModel,
-                        onFocus = { viewModel.focusTabById(pane.id) },
-                        onClosePane = { viewModel.toggleTabInSplitView(pane.id) },
-                        onOpenCircuit = onOpenCircuit,
-                        onOpenVault = onOpenVault,
-                        onOpenSettings = onOpenSettings,
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth(),
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SplitPaneFrame(
-    pane: BrowserTab,
-    isFocused: Boolean,
-    uiState: BrowserUiState,
-    settings: BrowserSettings,
-    bookmarks: List<BookmarkEntity>,
-    viewModel: BrowserViewModel,
-    onFocus: () -> Unit,
-    onClosePane: () -> Unit,
-    onOpenCircuit: () -> Unit,
-    onOpenVault: () -> Unit,
-    onOpenSettings: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Column(
-        modifier = modifier.border(
-            width = if (isFocused) 1.5.dp else 1.dp,
-            color = if (isFocused) TerminalEmerald else MaterialTheme.colorScheme.outline,
-        ),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(30.dp)
-                .background(if (isFocused) TerminalEmerald.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surface)
-                .clickable { onFocus() }
-                .padding(horizontal = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text(
-                text = (if (isFocused) "● " else "○ ") + (pane.url.ifBlank { pane.title }),
-                style = MaterialTheme.typography.labelSmall,
-                color = if (isFocused) TerminalEmerald else MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            IconButton(
-                onClick = onClosePane,
-                modifier = Modifier
-                    .size(26.dp)
-                    .testTag("close_split_pane_${pane.id}"),
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.Close,
-                    contentDescription = "Remove pane from split view",
-                    modifier = Modifier.size(14.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-
-        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-            TabPaneBody(
-                tab = pane,
-                uiState = uiState,
-                settings = settings,
-                bookmarks = bookmarks,
-                viewModel = viewModel,
-                onOpenCircuit = onOpenCircuit,
-                onOpenVault = onOpenVault,
-                onOpenSettings = onOpenSettings,
-                onNavigatePane = { target ->
-                    onFocus()
-                    viewModel.navigateActiveTab(target)
-                },
-            )
-        }
     }
 }
 
@@ -887,8 +683,8 @@ private fun TabPaneBody(
     viewModel: BrowserViewModel,
     onOpenCircuit: () -> Unit,
     onOpenVault: () -> Unit,
-    onOpenSettings: () -> Unit,
-    onNavigatePane: (String) -> Unit = viewModel::navigateActiveTab,
+    onOpenFootprint: () -> Unit,
+    onOpenSpoofing: () -> Unit,
 ) {
     val focusManager = LocalFocusManager.current
     if (tab.url.isBlank()) {
@@ -898,14 +694,12 @@ private fun TabPaneBody(
             bookmarks = bookmarks,
             onNavigate = { target ->
                 focusManager.clearFocus()
-                onNavigatePane(target)
+                viewModel.navigateActiveTab(target)
             },
-            onSplit = { viewModel.addNewBlankTab(joinSplit = true) },
-            onTranslate = { viewModel.setTranslateDialogVisible(true) },
-            onBurn = viewModel::burnIdentityAndRotateCircuit,
             onOpenCircuit = onOpenCircuit,
             onOpenVault = onOpenVault,
-            onOpenSettings = onOpenSettings,
+            onOpenFootprint = onOpenFootprint,
+            onOpenSpoofing = onOpenSpoofing,
         )
     } else if (tab.waitingForTor) {
         TorBootstrapOverlay(
@@ -931,12 +725,10 @@ private fun StartPageContent(
     settings: BrowserSettings,
     bookmarks: List<BookmarkEntity>,
     onNavigate: (String) -> Unit,
-    onSplit: () -> Unit,
-    onTranslate: () -> Unit,
-    onBurn: () -> Unit,
     onOpenCircuit: () -> Unit,
     onOpenVault: () -> Unit,
-    onOpenSettings: () -> Unit,
+    onOpenFootprint: () -> Unit,
+    onOpenSpoofing: () -> Unit,
 ) {
     var quickQuery by remember { mutableStateOf("") }
     val telemetry = uiState.telemetry
@@ -955,26 +747,29 @@ private fun StartPageContent(
         uiState.torSocksReachable -> "SOCKS5 :${settings.socksPort}"
         else -> settings.routingMode.label.uppercase()
     }
-    val spoofProfileShort = WebSpoofingEngine.resolveEffectiveProfile(
-        settings.spoofConfig,
-        telemetry.epoch,
-    ).platform.uppercase()
+    val resolvedSpoof = remember(settings.spoofConfig, telemetry.epoch) {
+        WebSpoofingEngine.resolveIdentity(settings.spoofConfig, telemetry.epoch)
+    }
+    val bookmarkRows = remember(bookmarks) { bookmarks.chunked(2) }
 
-    LazyVerticalGrid(
-        columns = GridCells.Adaptive(minSize = 152.dp),
-        modifier = Modifier
-            .fillMaxSize()
-            .widthIn(max = 760.dp),
-        contentPadding = PaddingValues(14.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+    BoxWithConstraints(
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.TopCenter,
     ) {
-        // Matte Terminal Identity Header
-        item(span = { GridItemSpan(maxLineSpan) }) {
+        val viewportHeight = maxHeight
+        Column(
+            modifier = Modifier
+                .widthIn(max = 760.dp)
+                .fillMaxWidth()
+                .heightIn(min = viewportHeight)
+                .verticalScroll(rememberScrollState())
+                .padding(14.dp),
+        ) {
+            // Sharp Matte Terminal Identity Card (zero harsh white glare)
             Card(
                 shape = RoundedCornerShape(6.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF0A1016)),
+                border = BorderStroke(1.dp, Color(0xFF1F352E)),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(
@@ -987,9 +782,18 @@ private fun StartPageContent(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = "HEXTOR // ZERO-FILTER",
+                            text = buildAnnotatedString {
+                                withStyle(SpanStyle(color = TerminalEmerald, fontWeight = FontWeight.Bold)) {
+                                    append("HexTor")
+                                }
+                                withStyle(SpanStyle(color = Color(0xFF566376))) {
+                                    append(" // ")
+                                }
+                                withStyle(SpanStyle(color = DeepCyan, fontWeight = FontWeight.SemiBold)) {
+                                    append("No Filter")
+                                }
+                            },
                             style = MaterialTheme.typography.titleLarge,
-                            color = MaterialTheme.colorScheme.onSurface,
                         )
                         Surface(
                             shape = RoundedCornerShape(4.dp),
@@ -1019,23 +823,28 @@ private fun StartPageContent(
                             onClick = onOpenCircuit,
                         )
                         TerminalTag(
-                            text = if (settings.spoofConfig.enabled) "SPOOF: $spoofProfileShort" else "SPOOF: OFF",
+                            text = if (settings.spoofConfig.enabled) "SPOOF: ${resolvedSpoof.deviceLabel.uppercase()}" else "SPOOF: OFF",
                             color = if (settings.spoofConfig.enabled) TerminalEmerald else BurnCrimson,
-                            onClick = onOpenSettings,
+                            onClick = onOpenSpoofing,
+                        )
+                        TerminalTag(
+                            text = "AUDIT",
+                            color = if (settings.spoofConfig.enabled) TerminalEmerald else AmberAlert,
+                            onClick = onOpenFootprint,
                         )
                     }
 
                     Text(
-                        text = "Unfiltered .onion v3 & clearnet routing • Anti-fingerprint shield active",
-                        style = MaterialTheme.typography.bodyMedium,
+                        text = "Unfiltered .onion v3 & clearnet routing • TZ ${resolvedSpoof.timezoneId} • ${resolvedSpoof.screenWidth}x${resolvedSpoof.screenHeight}",
+                        style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
-        }
 
-        // Sharp Command / URL Bar
-        item(span = { GridItemSpan(maxLineSpan) }) {
+            Spacer(Modifier.height(12.dp))
+
+            // Sharp Command / URL Bar
             Surface(
                 shape = RoundedCornerShape(6.dp),
                 color = MaterialTheme.colorScheme.surface,
@@ -1092,66 +901,18 @@ private fun StartPageContent(
                     }
                 }
             }
-        }
 
-        // Compact Utility Action Strip
-        item(span = { GridItemSpan(maxLineSpan) }) {
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                item {
-                    QuickActionButton(
-                        icon = Icons.Filled.Splitscreen,
-                        label = "Split",
-                        tint = DeepCyan,
-                        tag = "chip_split",
-                        onClick = onSplit,
-                    )
-                }
-                item {
-                    QuickActionButton(
-                        icon = Icons.Filled.AlternateEmail,
-                        label = "Temp Mail",
-                        tint = TerminalEmerald,
-                        tag = "chip_tempmail",
-                        onClick = onOpenVault,
-                    )
-                }
-                item {
-                    QuickActionButton(
-                        icon = Icons.Filled.Translate,
-                        label = "Translate",
-                        tint = DeepCyan,
-                        tag = "chip_translate",
-                        onClick = onTranslate,
-                    )
-                }
-                item {
-                    QuickActionButton(
-                        icon = Icons.Filled.Hub,
-                        label = "Circuit",
-                        tint = MaterialTheme.colorScheme.onSurface,
-                        tag = "chip_circuit",
-                        onClick = onOpenCircuit,
-                    )
-                }
-                item {
-                    QuickActionButton(
-                        icon = Icons.Filled.LocalFireDepartment,
-                        label = "Burn",
-                        tint = BurnCrimson,
-                        tag = "chip_burn",
-                        onClick = onBurn,
-                    )
-                }
-            }
-        }
+            // Push Vault Shortcuts cleanly downward to balance the lower half of the terminal screen
+            Spacer(
+                modifier = Modifier
+                    .weight(1f, fill = true)
+                    .heightIn(min = 24.dp),
+            )
 
-        item(span = { GridItemSpan(maxLineSpan) }) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 2.dp),
+                    .padding(bottom = 8.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -1164,63 +925,90 @@ private fun StartPageContent(
                     onClick = onOpenVault,
                     modifier = Modifier.testTag("open_vault_button"),
                 ) {
-                    Text("Open Vault")
+                    Text("Vault & Temp Mail", color = TerminalEmerald)
+                }
+            }
+
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                bookmarkRows.forEach { rowItems ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        rowItems.forEach { bookmark ->
+                            BookmarkShortcutCard(
+                                bookmark = bookmark,
+                                onClick = { onNavigate(bookmark.url) },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        if (rowItems.size == 1) {
+                            Spacer(modifier = Modifier.weight(1f))
+                        }
+                    }
                 }
             }
         }
+    }
+}
 
-        items(bookmarks, key = { it.id }) { bookmark ->
-            Card(
-                shape = RoundedCornerShape(6.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(
-                    1.dp,
-                    if (bookmark.isOnion) TerminalEmerald.copy(alpha = 0.4f) else MaterialTheme.colorScheme.outline,
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(6.dp))
-                    .clickable { onNavigate(bookmark.url) }
-                    .testTag("bookmark_card_${bookmark.id}"),
+@Composable
+private fun BookmarkShortcutCard(
+    bookmark: BookmarkEntity,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Card(
+        shape = RoundedCornerShape(6.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(
+            1.dp,
+            if (bookmark.isOnion) TerminalEmerald.copy(alpha = 0.4f) else MaterialTheme.colorScheme.outline,
+        ),
+        modifier = modifier
+            .clip(RoundedCornerShape(6.dp))
+            .clickable(onClick = onClick)
+            .testTag("bookmark_card_${bookmark.id}"),
+    ) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth(),
             ) {
-                Column(modifier = Modifier.padding(12.dp)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Icon(
-                            imageVector = if (bookmark.isOnion) Icons.Filled.Security else Icons.Filled.Public,
-                            contentDescription = null,
-                            tint = if (bookmark.isOnion) TerminalEmerald else DeepCyan,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        if (bookmark.isOnion) {
-                            Text(
-                                text = ".ONION",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = TerminalEmerald,
-                                fontWeight = FontWeight.Bold,
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(8.dp))
+                Icon(
+                    imageVector = if (bookmark.isOnion) Icons.Filled.Security else Icons.Filled.Public,
+                    contentDescription = null,
+                    tint = if (bookmark.isOnion) TerminalEmerald else DeepCyan,
+                    modifier = Modifier.size(16.dp),
+                )
+                if (bookmark.isOnion) {
                     Text(
-                        text = bookmark.title,
-                        style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = bookmark.url.removePrefix("https://").removePrefix("http://"),
+                        text = ".ONION",
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        color = TerminalEmerald,
+                        fontWeight = FontWeight.Bold,
                     )
                 }
             }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = bookmark.title,
+                style = MaterialTheme.typography.titleMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = bookmark.url.removePrefix("https://").removePrefix("http://"),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
@@ -1243,36 +1031,10 @@ private fun TerminalTag(
             text = text,
             style = MaterialTheme.typography.labelSmall,
             color = color,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
         )
-    }
-}
-
-@Composable
-private fun QuickActionButton(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    label: String,
-    tint: Color,
-    tag: String,
-    onClick: () -> Unit,
-) {
-    Surface(
-        shape = RoundedCornerShape(5.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-        modifier = Modifier
-            .clip(RoundedCornerShape(5.dp))
-            .clickable(onClick = onClick)
-            .testTag(tag),
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(16.dp))
-            Spacer(Modifier.width(6.dp))
-            Text(text = label, style = MaterialTheme.typography.labelMedium)
-        }
     }
 }
 
@@ -1293,7 +1055,7 @@ private fun UnfilteredWebViewHost(
                 val existing = viewModel.getWebView(tab.id)
                 if (existing != null) {
                     (existing.parent as? ViewGroup)?.removeView(existing)
-                    configureWebViewSettings(existing, settings, epoch)
+                    WebViewHardening.configure(existing, settings, epoch)
                     existing
                 } else {
                     WebView(ctx).apply {
@@ -1301,7 +1063,7 @@ private fun UnfilteredWebViewHost(
                             ViewGroup.LayoutParams.MATCH_PARENT,
                             ViewGroup.LayoutParams.MATCH_PARENT,
                         )
-                        configureWebViewSettings(this, settings, epoch)
+                        WebViewHardening.configure(this, settings, epoch)
                         webViewClient = object : WebViewClient() {
                             override fun shouldOverrideUrlLoading(
                                 view: WebView?,
@@ -1363,57 +1125,25 @@ private fun UnfilteredWebViewHost(
                 }
             },
             update = { webView ->
-                configureWebViewSettings(webView, settings, epoch)
+                WebViewHardening.configure(webView, settings, epoch)
                 viewModel.injectHardeningAndHooks(webView)
             },
         )
     }
 }
 
-@SuppressLint("SetJavaScriptEnabled")
-@Suppress("DEPRECATION")
-private fun configureWebViewSettings(
-    webView: WebView,
-    settings: BrowserSettings,
-    epoch: Long,
-) {
-    val ws = webView.settings
-    ws.javaScriptEnabled = settings.javascriptEnabled
-    ws.domStorageEnabled = true
-    ws.databaseEnabled = !settings.ephemeralGhostMode
-    ws.builtInZoomControls = true
-    ws.displayZoomControls = false
-    ws.textZoom = settings.pageZoomPercent
-    ws.useWideViewPort = true
-    ws.loadWithOverviewMode = true
-    ws.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
-    ws.allowFileAccess = false
-    ws.allowContentAccess = false
-    ws.setGeolocationEnabled(false)
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-        ws.safeBrowsingEnabled = false
-    }
-    ws.userAgentString = WebSpoofingEngine.effectiveUserAgent(
-        config = settings.spoofConfig,
-        desktopUserAgentFallback = settings.desktopUserAgent,
-        sessionEpoch = epoch,
-    )
-    CookieManager.getInstance().setAcceptCookie(true)
-    CookieManager.getInstance().setAcceptThirdPartyCookies(webView, !settings.blockThirdPartyCookies)
-}
-
 @Composable
 private fun BrowserBottomBar(
     canGoBack: Boolean,
     canGoForward: Boolean,
-    splitActive: Boolean,
     tabCount: Int,
+    spoofEnabled: Boolean,
     onBack: () -> Unit,
     onForward: () -> Unit,
     onHome: () -> Unit,
-    onSplitToggle: () -> Unit,
     onBurn: () -> Unit,
     onTabs: () -> Unit,
+    onFootprint: () -> Unit,
     onSettings: () -> Unit,
 ) {
     Surface(
@@ -1425,7 +1155,7 @@ private fun BrowserBottomBar(
                 .fillMaxWidth()
                 .navigationBarsPadding()
                 .height(52.dp)
-                .padding(horizontal = 4.dp),
+                .padding(horizontal = 2.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -1469,18 +1199,6 @@ private fun BrowserBottomBar(
                 )
             }
             IconButton(
-                onClick = onSplitToggle,
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .testTag("nav_split_button"),
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.Splitscreen,
-                    contentDescription = "Toggle split screen tabs",
-                    tint = if (splitActive) TerminalEmerald else MaterialTheme.colorScheme.onSurface,
-                )
-            }
-            IconButton(
                 onClick = onBurn,
                 modifier = Modifier
                     .minimumInteractiveComponentSize()
@@ -1502,7 +1220,7 @@ private fun BrowserBottomBar(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(24.dp)
+                        .size(23.dp)
                         .border(1.5.dp, MaterialTheme.colorScheme.onSurface, RoundedCornerShape(4.dp)),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -1514,15 +1232,27 @@ private fun BrowserBottomBar(
                 }
             }
             IconButton(
+                onClick = onFootprint,
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .testTag("nav_footprint_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Shield,
+                    contentDescription = "Website footprint and leak audit",
+                    tint = if (spoofEnabled) TerminalEmerald else BurnCrimson,
+                )
+            }
+            IconButton(
                 onClick = onSettings,
                 modifier = Modifier
                     .minimumInteractiveComponentSize()
                     .testTag("nav_settings_button"),
             ) {
                 Icon(
-                    imageVector = Icons.Filled.Security,
-                    contentDescription = "Privacy and Spoofing Settings",
-                    tint = TerminalEmerald,
+                    imageVector = Icons.Filled.Settings,
+                    contentDescription = stringResource(R.string.cd_settings),
+                    tint = MaterialTheme.colorScheme.onSurface,
                 )
             }
         }

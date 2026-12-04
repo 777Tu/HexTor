@@ -21,6 +21,7 @@ import com.example.data.tempemail.TempMailSiteShortcut
 import com.example.devtools.WebInspectorInjector
 import com.example.nativebridge.OnionNativeEngine
 import com.example.nativebridge.RelayTelemetry
+import com.example.privacy.SpoofConfig
 import com.example.privacy.SpoofProfile
 import com.example.privacy.WebSpoofingEngine
 import com.example.tor.EmbeddedTorLifecycle
@@ -67,7 +68,6 @@ data class SslWarningPrompt(
 data class BrowserUiState(
     val tabs: List<BrowserTab> = listOf(BrowserTab()),
     val activeTabIndex: Int = 0,
-    val splitTabIds: List<String> = emptyList(),
     val addressBarText: String = "",
     val telemetry: RelayTelemetry = RelayTelemetry(
         engineName = if (OnionNativeEngine.isNativeLoaded) "C++17 Native POSIX/SOCKS5" else "Kotlin/JVM Relay",
@@ -115,9 +115,6 @@ data class BrowserUiState(
 ) {
     val activeTab: BrowserTab
         get() = tabs.getOrElse(activeTabIndex) { tabs.first() }
-
-    val splitActive: Boolean
-        get() = splitTabIds.size >= 2 && splitTabIds.contains(activeTab.id)
 }
 
 class BrowserViewModel(application: Application) : AndroidViewModel(application) {
@@ -281,7 +278,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         val tab = _uiState.value.activeTab
         val wv = webViewMap[tab.id]
         if (wv == null || tab.url.isBlank()) {
-            showBanner("Open a webpage first to attach Web Inspector")
+            showBanner("Open a webpage first to attach DevTools")
             return
         }
         wv.evaluateJavascript(WebInspectorInjector.buildEarlyHooksScript(), null)
@@ -355,7 +352,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    fun openUrlInNewTab(url: String, joinSplit: Boolean = false) {
+    fun openUrlInNewTab(url: String) {
         val currentSettings = settings.value
         val resolved = repository.normalizeInputToUrl(
             url,
@@ -370,7 +367,6 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             repository.embeddedTor.startIfNeeded()
         }
 
-        val currentActiveId = _uiState.value.activeTab.id
         val newTab = BrowserTab(
             title = resolved.ifBlank { "Terminal Home" },
             url = resolved,
@@ -380,58 +376,16 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         )
         _uiState.update { state ->
             val nextTabs = state.tabs + newTab
-            val nextSplits = if (joinSplit) {
-                val base = if (state.splitTabIds.isEmpty()) listOf(currentActiveId) else state.splitTabIds
-                (base + newTab.id).distinct().take(4)
-            } else {
-                state.splitTabIds
-            }
             state.copy(
                 tabs = nextTabs,
                 activeTabIndex = nextTabs.lastIndex,
-                splitTabIds = nextSplits,
                 addressBarText = resolved,
             )
         }
     }
 
-    fun addNewBlankTab(joinSplit: Boolean = false) {
-        openUrlInNewTab("", joinSplit = joinSplit)
-    }
-
-    fun toggleTabInSplitView(tabId: String) {
-        _uiState.update { state ->
-            val current = state.splitTabIds.toMutableList()
-            if (current.contains(tabId)) {
-                current.remove(tabId)
-                val normalized = if (current.size <= 1) emptyList() else current
-                state.copy(splitTabIds = normalized)
-            } else {
-                if (current.isEmpty()) {
-                    val activeId = state.activeTab.id
-                    if (activeId != tabId) current.add(activeId)
-                }
-                if (current.size >= 4) {
-                    return@update state.copy(statusBanner = "Split view supports up to 4 joined panes")
-                }
-                current.add(tabId)
-                val focusedIdx = state.tabs.indexOfFirst { it.id == tabId }.takeIf { it >= 0 } ?: state.activeTabIndex
-                state.copy(
-                    splitTabIds = current.distinct(),
-                    activeTabIndex = focusedIdx,
-                    addressBarText = state.tabs[focusedIdx].url,
-                )
-            }
-        }
-    }
-
-    fun focusTabById(tabId: String) {
-        val idx = _uiState.value.tabs.indexOfFirst { it.id == tabId }
-        if (idx >= 0) selectTab(idx)
-    }
-
-    fun exitSplitViewKeepingActive() {
-        _uiState.update { it.copy(splitTabIds = emptyList()) }
+    fun addNewBlankTab() {
+        openUrlInNewTab("")
     }
 
     fun selectTab(index: Int) {
@@ -457,7 +411,6 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 it.copy(
                     tabs = listOf(fresh),
                     activeTabIndex = 0,
-                    splitTabIds = emptyList(),
                     addressBarText = "",
                 )
             }
@@ -466,12 +419,10 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
         val remaining = currentTabs.filterIndexed { i, _ -> i != index }
         val nextActive = _uiState.value.activeTabIndex.coerceAtMost(remaining.lastIndex)
-        val remainingSplits = _uiState.value.splitTabIds.filter { id -> id != closing.id }
         _uiState.update {
             it.copy(
                 tabs = remaining,
                 activeTabIndex = nextActive,
-                splitTabIds = if (remainingSplits.size <= 1) emptyList() else remainingSplits,
                 addressBarText = remaining[nextActive].url,
             )
         }
@@ -714,7 +665,6 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     private fun parseExtractedJsonStrings(evalResult: String): List<String> {
         return try {
-            // evaluateJavascript returns a JSON-encoded string literal like "[\"foo\",\"bar\"]"
             val unwrapped = if (evalResult.startsWith("\"") && evalResult.endsWith("\"")) {
                 org.json.JSONTokener(evalResult).nextValue() as? String ?: "[]"
             } else {
@@ -899,30 +849,9 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    fun setSpoofFlags(
-        canvasAudio: Boolean? = null,
-        webGl: Boolean? = null,
-        webRtc: Boolean? = null,
-        tzUtc: Boolean? = null,
-        screen: Boolean? = null,
-        hardware: Boolean? = null,
-        sensors: Boolean? = null,
-    ) {
+    fun updateSpoofConfig(transform: (SpoofConfig) -> SpoofConfig) {
         viewModelScope.launch {
-            repository.preferences.update { s ->
-                val c = s.spoofConfig
-                s.copy(
-                    spoofConfig = c.copy(
-                        spoofCanvasAndAudio = canvasAudio ?: c.spoofCanvasAndAudio,
-                        spoofWebGl = webGl ?: c.spoofWebGl,
-                        blockWebRtc = webRtc ?: c.blockWebRtc,
-                        spoofTimezoneUtc = tzUtc ?: c.spoofTimezoneUtc,
-                        spoofScreenMetrics = screen ?: c.spoofScreenMetrics,
-                        spoofHardwareStats = hardware ?: c.spoofHardwareStats,
-                        blockSensorsAndBattery = sensors ?: c.blockSensorsAndBattery,
-                    ),
-                )
-            }
+            repository.preferences.update { it.copy(spoofConfig = transform(it.spoofConfig)) }
         }
     }
 

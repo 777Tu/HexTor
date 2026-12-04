@@ -3,6 +3,7 @@ package com.example.data.preferences
 import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -17,7 +18,7 @@ private val Context.browserDataStore by preferencesDataStore(name = "deeponion_s
 enum class RoutingMode(val label: String, val description: String) {
     TOR_SOCKS5(
         label = "Built-in Tor Network",
-        description = "Routes all clearnet & .onion v3 traffic through the embedded Tor 0.4.9 daemon with remote DNS (ATYP 0x03)",
+        description = "Routes all clearnet & .onion v3 traffic through embedded Tor 0.4.9 with remote DNS (ATYP 0x03)",
     ),
     DIRECT_UNFILTERED(
         label = "Direct + .onion Auto-Tor",
@@ -72,15 +73,33 @@ class BrowserPreferences(private val context: Context) {
         val CUSTOM_SEARCH_URL = stringPreferencesKey("custom_search_url")
         val PAGE_ZOOM_PERCENT = intPreferencesKey("page_zoom_percent")
         val TRANSLATE_LANG = stringPreferencesKey("translate_lang")
+
+        // Spoofing Config Keys
         val SPOOF_ENABLED = booleanPreferencesKey("spoof_enabled")
         val SPOOF_PROFILE = stringPreferencesKey("spoof_profile")
+        val SPOOF_CUSTOM_DEVICE_NAME = stringPreferencesKey("spoof_custom_device_name")
+        val SPOOF_CUSTOM_UA = stringPreferencesKey("spoof_custom_ua")
+        val SPOOF_CUSTOM_PLATFORM = stringPreferencesKey("spoof_custom_platform")
+        val SPOOF_CUSTOM_W = intPreferencesKey("spoof_custom_w")
+        val SPOOF_CUSTOM_H = intPreferencesKey("spoof_custom_h")
+        val SPOOF_CUSTOM_DPR = floatPreferencesKey("spoof_custom_dpr")
+        val SPOOF_CUSTOM_CORES = intPreferencesKey("spoof_custom_cores")
+        val SPOOF_CUSTOM_RAM = intPreferencesKey("spoof_custom_ram")
+        val SPOOF_CUSTOM_TOUCH = intPreferencesKey("spoof_custom_touch")
+        val SPOOF_CUSTOM_GL_VENDOR = stringPreferencesKey("spoof_custom_gl_vendor")
+        val SPOOF_CUSTOM_GL_RENDERER = stringPreferencesKey("spoof_custom_gl_renderer")
+        val SPOOF_TZ_UTC = booleanPreferencesKey("spoof_tz_utc")
+        val SPOOF_TZ_ID = stringPreferencesKey("spoof_tz_id")
+        val SPOOF_LOCALE = stringPreferencesKey("spoof_locale")
         val SPOOF_CANVAS_AUDIO = booleanPreferencesKey("spoof_canvas_audio")
         val SPOOF_WEBGL = booleanPreferencesKey("spoof_webgl")
         val BLOCK_WEBRTC = booleanPreferencesKey("block_webrtc")
-        val SPOOF_TZ_UTC = booleanPreferencesKey("spoof_tz_utc")
         val SPOOF_SCREEN = booleanPreferencesKey("spoof_screen")
         val SPOOF_HARDWARE = booleanPreferencesKey("spoof_hardware")
         val BLOCK_SENSORS = booleanPreferencesKey("block_sensors")
+        val STRIP_X_REQUESTED = booleanPreferencesKey("strip_x_requested")
+        val SPOOF_CLIENT_HINTS = booleanPreferencesKey("spoof_client_hints")
+        val STRIP_JS_REFERRER = booleanPreferencesKey("strip_js_referrer")
     }
 
     private fun readFromPrefs(prefs: androidx.datastore.preferences.core.Preferences): BrowserSettings {
@@ -109,13 +128,29 @@ class BrowserPreferences(private val context: Context) {
                 profile = runCatching {
                     SpoofProfile.valueOf(prefs[Keys.SPOOF_PROFILE] ?: SpoofProfile.TOR_LINUX_DESKTOP.name)
                 }.getOrDefault(SpoofProfile.TOR_LINUX_DESKTOP),
+                customDeviceName = prefs[Keys.SPOOF_CUSTOM_DEVICE_NAME] ?: "Pixel 8a",
+                customUserAgent = prefs[Keys.SPOOF_CUSTOM_UA] ?: "",
+                customPlatform = prefs[Keys.SPOOF_CUSTOM_PLATFORM] ?: "Linux armv8l",
+                customScreenWidth = (prefs[Keys.SPOOF_CUSTOM_W] ?: 412).coerceIn(240, 4096),
+                customScreenHeight = (prefs[Keys.SPOOF_CUSTOM_H] ?: 915).coerceIn(320, 4096),
+                customPixelRatio = (prefs[Keys.SPOOF_CUSTOM_DPR] ?: 3.0f).coerceIn(1.0f, 4.0f),
+                customHardwareConcurrency = (prefs[Keys.SPOOF_CUSTOM_CORES] ?: 8).coerceIn(1, 32),
+                customDeviceMemory = (prefs[Keys.SPOOF_CUSTOM_RAM] ?: 8).coerceIn(1, 64),
+                customMaxTouchPoints = (prefs[Keys.SPOOF_CUSTOM_TOUCH] ?: 5).coerceIn(0, 10),
+                customWebGlVendor = prefs[Keys.SPOOF_CUSTOM_GL_VENDOR] ?: "",
+                customWebGlRenderer = prefs[Keys.SPOOF_CUSTOM_GL_RENDERER] ?: "",
+                spoofTimezoneUtc = prefs[Keys.SPOOF_TZ_UTC] ?: true,
+                timezoneId = prefs[Keys.SPOOF_TZ_ID] ?: "UTC",
+                localeTag = prefs[Keys.SPOOF_LOCALE] ?: "en-US",
                 spoofCanvasAndAudio = prefs[Keys.SPOOF_CANVAS_AUDIO] ?: true,
                 spoofWebGl = prefs[Keys.SPOOF_WEBGL] ?: true,
                 blockWebRtc = prefs[Keys.BLOCK_WEBRTC] ?: true,
-                spoofTimezoneUtc = prefs[Keys.SPOOF_TZ_UTC] ?: true,
                 spoofScreenMetrics = prefs[Keys.SPOOF_SCREEN] ?: true,
                 spoofHardwareStats = prefs[Keys.SPOOF_HARDWARE] ?: true,
                 blockSensorsAndBattery = prefs[Keys.BLOCK_SENSORS] ?: true,
+                stripRequestedWithHeader = prefs[Keys.STRIP_X_REQUESTED] ?: true,
+                spoofClientHints = prefs[Keys.SPOOF_CLIENT_HINTS] ?: true,
+                stripJsReferrer = prefs[Keys.STRIP_JS_REFERRER] ?: true,
             ),
         )
     }
@@ -125,6 +160,7 @@ class BrowserPreferences(private val context: Context) {
     suspend fun update(transform: (BrowserSettings) -> BrowserSettings) {
         context.browserDataStore.edit { prefs ->
             val next = transform(readFromPrefs(prefs))
+            val sc = next.spoofConfig
             prefs[Keys.ROUTING_MODE] = next.routingMode.name
             prefs[Keys.USE_EMBEDDED_TOR] = next.useEmbeddedTor
             prefs[Keys.SOCKS_HOST] = next.socksHost
@@ -138,15 +174,31 @@ class BrowserPreferences(private val context: Context) {
             prefs[Keys.CUSTOM_SEARCH_URL] = next.customSearchUrl
             prefs[Keys.PAGE_ZOOM_PERCENT] = next.pageZoomPercent
             prefs[Keys.TRANSLATE_LANG] = next.translateTargetLang.name
-            prefs[Keys.SPOOF_ENABLED] = next.spoofConfig.enabled
-            prefs[Keys.SPOOF_PROFILE] = next.spoofConfig.profile.name
-            prefs[Keys.SPOOF_CANVAS_AUDIO] = next.spoofConfig.spoofCanvasAndAudio
-            prefs[Keys.SPOOF_WEBGL] = next.spoofConfig.spoofWebGl
-            prefs[Keys.BLOCK_WEBRTC] = next.spoofConfig.blockWebRtc
-            prefs[Keys.SPOOF_TZ_UTC] = next.spoofConfig.spoofTimezoneUtc
-            prefs[Keys.SPOOF_SCREEN] = next.spoofConfig.spoofScreenMetrics
-            prefs[Keys.SPOOF_HARDWARE] = next.spoofConfig.spoofHardwareStats
-            prefs[Keys.BLOCK_SENSORS] = next.spoofConfig.blockSensorsAndBattery
+            prefs[Keys.SPOOF_ENABLED] = sc.enabled
+            prefs[Keys.SPOOF_PROFILE] = sc.profile.name
+            prefs[Keys.SPOOF_CUSTOM_DEVICE_NAME] = sc.customDeviceName
+            prefs[Keys.SPOOF_CUSTOM_UA] = sc.customUserAgent
+            prefs[Keys.SPOOF_CUSTOM_PLATFORM] = sc.customPlatform
+            prefs[Keys.SPOOF_CUSTOM_W] = sc.customScreenWidth
+            prefs[Keys.SPOOF_CUSTOM_H] = sc.customScreenHeight
+            prefs[Keys.SPOOF_CUSTOM_DPR] = sc.customPixelRatio
+            prefs[Keys.SPOOF_CUSTOM_CORES] = sc.customHardwareConcurrency
+            prefs[Keys.SPOOF_CUSTOM_RAM] = sc.customDeviceMemory
+            prefs[Keys.SPOOF_CUSTOM_TOUCH] = sc.customMaxTouchPoints
+            prefs[Keys.SPOOF_CUSTOM_GL_VENDOR] = sc.customWebGlVendor
+            prefs[Keys.SPOOF_CUSTOM_GL_RENDERER] = sc.customWebGlRenderer
+            prefs[Keys.SPOOF_TZ_UTC] = sc.spoofTimezoneUtc
+            prefs[Keys.SPOOF_TZ_ID] = sc.timezoneId
+            prefs[Keys.SPOOF_LOCALE] = sc.localeTag
+            prefs[Keys.SPOOF_CANVAS_AUDIO] = sc.spoofCanvasAndAudio
+            prefs[Keys.SPOOF_WEBGL] = sc.spoofWebGl
+            prefs[Keys.BLOCK_WEBRTC] = sc.blockWebRtc
+            prefs[Keys.SPOOF_SCREEN] = sc.spoofScreenMetrics
+            prefs[Keys.SPOOF_HARDWARE] = sc.spoofHardwareStats
+            prefs[Keys.BLOCK_SENSORS] = sc.blockSensorsAndBattery
+            prefs[Keys.STRIP_X_REQUESTED] = sc.stripRequestedWithHeader
+            prefs[Keys.SPOOF_CLIENT_HINTS] = sc.spoofClientHints
+            prefs[Keys.STRIP_JS_REFERRER] = sc.stripJsReferrer
         }
     }
 }

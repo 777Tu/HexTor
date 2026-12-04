@@ -17,8 +17,10 @@ import com.example.ui.BrowserViewModel
 import com.example.ui.screens.BrowserScreen
 import com.example.ui.screens.CircuitInspectorScreen
 import com.example.ui.screens.SettingsScreen
+import com.example.ui.screens.SpoofingConfigScreen
 import com.example.ui.screens.TabsScreen
 import com.example.ui.screens.VaultScreen
+import com.example.ui.screens.WebsiteFootprintScreen
 import com.example.ui.theme.DeepOnionTheme
 
 const val ROUTE_BROWSER = "browser"
@@ -26,6 +28,8 @@ const val ROUTE_TABS = "tabs"
 const val ROUTE_CIRCUIT = "circuit"
 const val ROUTE_VAULT = "vault"
 const val ROUTE_SETTINGS = "settings"
+const val ROUTE_FOOTPRINT = "footprint"
+const val ROUTE_SPOOFING = "spoofing"
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -70,6 +74,8 @@ fun DeepOnionApp(
                 onOpenTabs = { navController.navigate(ROUTE_TABS) },
                 onOpenCircuit = { navController.navigate(ROUTE_CIRCUIT) },
                 onOpenVault = { navController.navigate(ROUTE_VAULT) },
+                onOpenFootprint = { navController.navigate(ROUTE_FOOTPRINT) },
+                onOpenSpoofing = { navController.navigate(ROUTE_SPOOFING) },
                 onOpenSettings = { navController.navigate(ROUTE_SETTINGS) },
             )
         }
@@ -77,11 +83,9 @@ fun DeepOnionApp(
             TabsScreen(
                 tabs = uiState.tabs,
                 activeTabIndex = uiState.activeTabIndex,
-                splitTabIds = uiState.splitTabIds,
                 onSelectTab = viewModel::selectTab,
-                onToggleSplitTab = viewModel::toggleTabInSplitView,
                 onCloseTab = viewModel::closeTab,
-                onNewTab = { joinSplit -> viewModel.addNewBlankTab(joinSplit = joinSplit) },
+                onNewTab = viewModel::addNewBlankTab,
                 onBurnAll = viewModel::burnIdentityAndRotateCircuit,
                 onBack = { navController.popBackStack() },
             )
@@ -118,11 +122,29 @@ fun DeepOnionApp(
                 onBack = { navController.popBackStack() },
             )
         }
+        composable(ROUTE_FOOTPRINT) {
+            WebsiteFootprintScreen(
+                settings = settings,
+                uiState = uiState,
+                onOpenSpoofingConfig = { navController.navigate(ROUTE_SPOOFING) },
+                onBack = { navController.popBackStack() },
+            )
+        }
+        composable(ROUTE_SPOOFING) {
+            SpoofingConfigScreen(
+                settings = settings,
+                uiState = uiState,
+                viewModel = viewModel,
+                onBack = { navController.popBackStack() },
+            )
+        }
         composable(ROUTE_SETTINGS) {
             SettingsScreen(
                 settings = settings,
                 uiState = uiState,
                 viewModel = viewModel,
+                onOpenFootprint = { navController.navigate(ROUTE_FOOTPRINT) },
+                onOpenSpoofing = { navController.navigate(ROUTE_SPOOFING) },
                 onBack = { navController.popBackStack() },
             )
         }

@@ -1,0 +1,6 @@
+{
+  "name": "DeepOnion",
+  "description": "Unfiltered C++ and Kotlin onion browser with SOCKS5/Tor routing, zero-filter WebView, native packet telemetry, and GitHub Actions CI.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

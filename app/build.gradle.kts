@@ -99,6 +99,9 @@ android {
     includeInApk = false
     includeInBundle = true
   }
+  packaging {
+    jniLibs.useLegacyPackaging = true
+  }
 }
 
 // Configure the Secrets Gradle Plugin to use .env and .env.example files
@@ -137,6 +140,9 @@ dependencies {
   implementation(libs.androidx.room.ktx)
   implementation(libs.androidx.room.runtime)
   implementation(libs.androidx.webkit)
+  implementation(libs.kmp.tor.runtime)
+  implementation(libs.kmp.tor.resource.exec)
+  implementation(libs.kmp.tor.compilation.exec)
   // implementation(libs.coil.compose)
   // implementation(libs.converter.moshi)
   // implementation(libs.firebase.ai)

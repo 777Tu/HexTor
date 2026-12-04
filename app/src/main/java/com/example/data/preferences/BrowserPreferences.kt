@@ -12,13 +12,13 @@ import kotlinx.coroutines.flow.map
 private val Context.browserDataStore by preferencesDataStore(name = "deeponion_settings")
 
 enum class RoutingMode(val label: String, val description: String) {
-    DIRECT_UNFILTERED(
-        label = "Direct Unfiltered",
-        description = "Local C++/JVM relay with zero SafeBrowsing or URL filter; routes .onion via SOCKS5 automatically",
-    ),
     TOR_SOCKS5(
-        label = "Tor SOCKS5 Bridge",
-        description = "Routes all clearnet & .onion traffic through upstream SOCKS5 with remote DNS (ATYP 0x03)",
+        label = "Built-in Tor Network",
+        description = "Routes all clearnet & .onion v3 traffic through the embedded Tor 0.4.9 daemon with remote DNS (ATYP 0x03)",
+    ),
+    DIRECT_UNFILTERED(
+        label = "Direct + .onion Auto-Tor",
+        description = "Zero SafeBrowsing or URL filter on clearnet; .onion v3 targets still route automatically via Tor",
     ),
 }
 
@@ -34,7 +34,8 @@ enum class SearchEngineOption(val label: String, val templateUrl: String) {
 }
 
 data class BrowserSettings(
-    val routingMode: RoutingMode = RoutingMode.DIRECT_UNFILTERED,
+    val routingMode: RoutingMode = RoutingMode.TOR_SOCKS5,
+    val useEmbeddedTor: Boolean = true,
     val socksHost: String = "127.0.0.1",
     val socksPort: Int = 9050,
     val ephemeralGhostMode: Boolean = true,
@@ -49,6 +50,7 @@ data class BrowserSettings(
 class BrowserPreferences(private val context: Context) {
     private object Keys {
         val ROUTING_MODE = stringPreferencesKey("routing_mode")
+        val USE_EMBEDDED_TOR = booleanPreferencesKey("use_embedded_tor")
         val SOCKS_HOST = stringPreferencesKey("socks_host")
         val SOCKS_PORT = intPreferencesKey("socks_port")
         val EPHEMERAL_GHOST = booleanPreferencesKey("ephemeral_ghost")
@@ -63,8 +65,9 @@ class BrowserPreferences(private val context: Context) {
     val settingsFlow: Flow<BrowserSettings> = context.browserDataStore.data.map { prefs ->
         BrowserSettings(
             routingMode = runCatching {
-                RoutingMode.valueOf(prefs[Keys.ROUTING_MODE] ?: RoutingMode.DIRECT_UNFILTERED.name)
-            }.getOrDefault(RoutingMode.DIRECT_UNFILTERED),
+                RoutingMode.valueOf(prefs[Keys.ROUTING_MODE] ?: RoutingMode.TOR_SOCKS5.name)
+            }.getOrDefault(RoutingMode.TOR_SOCKS5),
+            useEmbeddedTor = prefs[Keys.USE_EMBEDDED_TOR] ?: true,
             socksHost = prefs[Keys.SOCKS_HOST] ?: "127.0.0.1",
             socksPort = prefs[Keys.SOCKS_PORT] ?: 9050,
             ephemeralGhostMode = prefs[Keys.EPHEMERAL_GHOST] ?: true,
@@ -83,8 +86,9 @@ class BrowserPreferences(private val context: Context) {
         context.browserDataStore.edit { prefs ->
             val current = BrowserSettings(
                 routingMode = runCatching {
-                    RoutingMode.valueOf(prefs[Keys.ROUTING_MODE] ?: RoutingMode.DIRECT_UNFILTERED.name)
-                }.getOrDefault(RoutingMode.DIRECT_UNFILTERED),
+                    RoutingMode.valueOf(prefs[Keys.ROUTING_MODE] ?: RoutingMode.TOR_SOCKS5.name)
+                }.getOrDefault(RoutingMode.TOR_SOCKS5),
+                useEmbeddedTor = prefs[Keys.USE_EMBEDDED_TOR] ?: true,
                 socksHost = prefs[Keys.SOCKS_HOST] ?: "127.0.0.1",
                 socksPort = prefs[Keys.SOCKS_PORT] ?: 9050,
                 ephemeralGhostMode = prefs[Keys.EPHEMERAL_GHOST] ?: true,
@@ -99,6 +103,7 @@ class BrowserPreferences(private val context: Context) {
             )
             val next = transform(current)
             prefs[Keys.ROUTING_MODE] = next.routingMode.name
+            prefs[Keys.USE_EMBEDDED_TOR] = next.useEmbeddedTor
             prefs[Keys.SOCKS_HOST] = next.socksHost
             prefs[Keys.SOCKS_PORT] = next.socksPort
             prefs[Keys.EPHEMERAL_GHOST] = next.ephemeralGhostMode

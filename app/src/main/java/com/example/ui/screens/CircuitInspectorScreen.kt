@@ -115,12 +115,23 @@ fun CircuitInspectorScreen(
                         TelemetryRow("Loopback Bind", "127.0.0.1:${telemetry.localPort}")
                         TelemetryRow("Relay Running", if (telemetry.running) "ACTIVE" else "STOPPED")
                         TelemetryRow(
+                            "Embedded Tor Daemon",
+                            "${uiState.torState.lifecycle.name} (${uiState.torState.bootstrapPercent}%)",
+                        )
+                        TelemetryRow(
                             "Upstream Tor SOCKS5",
-                            "${telemetry.socksHost}:${telemetry.socksPort} (${if (uiState.torSocksReachable) "REACHABLE" else "OFFLINE"})",
+                            "${telemetry.socksHost}:${telemetry.socksPort} (${if (uiState.torSocksReachable) "REACHABLE" else "CONNECTING"})",
                         )
                         TelemetryRow("Active / Total Streams", "${telemetry.activeStreams} / ${telemetry.totalConnections}")
                         TelemetryRow("Traffic (Out / In)", "${telemetry.bytesOut} B / ${telemetry.bytesIn} B")
                         TelemetryRow("Last Target Host", telemetry.lastTarget)
+                        if (uiState.torState.lastNotice.isNotBlank()) {
+                            Text(
+                                text = uiState.torState.lastNotice,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
             }

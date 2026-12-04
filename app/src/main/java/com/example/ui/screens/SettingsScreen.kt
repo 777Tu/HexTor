@@ -127,6 +127,7 @@ fun SettingsScreen(
             }
 
             item {
+                val torState = uiState.torState
                 Card(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                     border = BorderStroke(1.dp, CyberEmeraldBright.copy(alpha = 0.4f)),
@@ -138,52 +139,82 @@ fun SettingsScreen(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Filled.Security, contentDescription = null, tint = CyberEmeraldBright)
                             Spacer(Modifier.width(8.dp))
-                            Text("Tor / Orbot SOCKS5 Upstream", style = MaterialTheme.typography.titleLarge)
+                            Text("Built-in Tor 0.4.9 Daemon", style = MaterialTheme.typography.titleLarge)
                         }
-                        Text(
-                            text = if (uiState.torSocksReachable) {
-                                "Upstream SOCKS5 reachable on ${settings.socksHost}:${settings.socksPort}"
-                            } else {
-                                "No SOCKS5 daemon detected on ${settings.socksHost}:${settings.socksPort}. Start Orbot or a Tor relay to resolve .onion v3 sites."
-                            },
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = if (uiState.torSocksReachable) CyberEmeraldBright else MaterialTheme.colorScheme.onSurfaceVariant,
+                        SettingSwitchRow(
+                            title = "Use Built-in Tor Engine",
+                            subtitle = "Runs Tor inside DeepOnion so .onion v3 & dark web links work without Orbot",
+                            checked = settings.useEmbeddedTor,
+                            onCheckedChange = viewModel::setUseEmbeddedTor,
+                            tag = "switch_embedded_tor",
                         )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            OutlinedTextField(
-                                value = socksHostInput,
-                                onValueChange = { socksHostInput = it },
-                                label = { Text("SOCKS5 Host") },
-                                singleLine = true,
-                                textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = JetBrainsMonoFamily),
-                                modifier = Modifier
-                                    .weight(2f)
-                                    .testTag("socks_host_input"),
+                        if (settings.useEmbeddedTor) {
+                            Text(
+                                text = "${torState.statusLine} (${torState.bootstrapPercent}%)",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = if (torState.isReady) CyberEmeraldBright else OnionVioletBright,
                             )
-                            OutlinedTextField(
-                                value = socksPortInput,
-                                onValueChange = { socksPortInput = it.filter { ch -> ch.isDigit() } },
-                                label = { Text("Port") },
-                                singleLine = true,
-                                textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = JetBrainsMonoFamily),
+                            if (torState.lastNotice.isNotBlank()) {
+                                Text(
+                                    text = torState.lastNotice,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Button(
+                                onClick = viewModel::retryEmbeddedTor,
                                 modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("socks_port_input"),
+                                    .fillMaxWidth()
+                                    .testTag("restart_embedded_tor_button"),
+                            ) {
+                                Text("Restart Built-in Tor Daemon")
+                            }
+                        } else {
+                            Text(
+                                text = if (uiState.torSocksReachable) {
+                                    "External SOCKS5 reachable on ${settings.socksHost}:${settings.socksPort}"
+                                } else {
+                                    "No external SOCKS5 daemon detected on ${settings.socksHost}:${settings.socksPort}."
+                                },
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = if (uiState.torSocksReachable) CyberEmeraldBright else MaterialTheme.colorScheme.onSurfaceVariant,
                             )
-                        }
-                        Button(
-                            onClick = {
-                                val port = socksPortInput.toIntOrNull() ?: 9050
-                                viewModel.updateSocksConfig(socksHostInput, port)
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("apply_socks_button"),
-                        ) {
-                            Text("Apply Upstream SOCKS5 Config")
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                OutlinedTextField(
+                                    value = socksHostInput,
+                                    onValueChange = { socksHostInput = it },
+                                    label = { Text("SOCKS5 Host") },
+                                    singleLine = true,
+                                    textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = JetBrainsMonoFamily),
+                                    modifier = Modifier
+                                        .weight(2f)
+                                        .testTag("socks_host_input"),
+                                )
+                                OutlinedTextField(
+                                    value = socksPortInput,
+                                    onValueChange = { socksPortInput = it.filter { ch -> ch.isDigit() } },
+                                    label = { Text("Port") },
+                                    singleLine = true,
+                                    textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = JetBrainsMonoFamily),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("socks_port_input"),
+                                )
+                            }
+                            Button(
+                                onClick = {
+                                    val port = socksPortInput.toIntOrNull() ?: 9050
+                                    viewModel.updateSocksConfig(socksHostInput, port)
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("apply_socks_button"),
+                            ) {
+                                Text("Apply External SOCKS5 Config")
+                            }
                         }
                     }
                 }

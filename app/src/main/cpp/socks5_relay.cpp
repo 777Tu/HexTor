@@ -81,6 +81,19 @@ std::string json_escape(const std::string& s) {
     return out;
 }
 
+bool ends_with_onion_ci(const std::string& host) {
+    const char* suffix = ".onion";
+    const size_t slen = 6;
+    if (host.size() <= slen) return false;
+    size_t off = host.size() - slen;
+    for (size_t i = 0; i < slen; ++i) {
+        char c = host[off + i];
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+        if (c != suffix[i]) return false;
+    }
+    return true;
+}
+
 } // namespace
 
 Socks5Relay::Socks5Relay() {
@@ -321,7 +334,7 @@ void Socks5Relay::tunnel_bidirectional(int fd_a, int fd_b) {
 
     uint8_t buffer[16384];
     while (running_.load()) {
-        int ready = ::poll(pfds, 2, 30000);
+        int ready = ::poll(pfds, 2, 90000);
         if (ready <= 0) break;
 
         for (int i = 0; i < 2; ++i) {
@@ -419,8 +432,7 @@ void Socks5Relay::handle_client(int client_fd) {
     {
         std::lock_guard<std::mutex> lock(config_mutex_);
         last_target_host_ = target_host;
-        use_tor = use_tor_socks_ || validate_onion_v3(target_host) ||
-                  (target_host.size() > 6 && target_host.compare(target_host.size() - 6, 6, ".onion") == 0);
+        use_tor = use_tor_socks_ || validate_onion_v3(target_host) || ends_with_onion_ci(target_host);
     }
 
     int remote_fd = use_tor ? connect_via_socks5(target_host, target_port)

@@ -17,6 +17,8 @@ import com.example.data.repository.BrowserRepository
 import com.example.data.repository.RawPageInspection
 import com.example.nativebridge.OnionNativeEngine
 import com.example.nativebridge.RelayTelemetry
+import com.example.tor.EmbeddedTorLifecycle
+import com.example.tor.EmbeddedTorState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -24,6 +26,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -39,6 +42,7 @@ data class BrowserTab(
     val canGoBack: Boolean = false,
     val canGoForward: Boolean = false,
     val isGhostTab: Boolean = true,
+    val waitingForTor: Boolean = false,
 )
 
 data class SslWarningPrompt(
@@ -56,7 +60,7 @@ data class BrowserUiState(
         isNativeCpp = OnionNativeEngine.isNativeLoaded,
         running = false,
         localPort = 0,
-        useTorSocks = false,
+        useTorSocks = true,
         socksHost = "127.0.0.1",
         socksPort = 9050,
         bytesIn = 0L,
@@ -70,6 +74,7 @@ data class BrowserUiState(
         exitHop = "----",
         lastTarget = "none",
     ),
+    val torState: EmbeddedTorState = EmbeddedTorState(),
     val torSocksReachable: Boolean = false,
     val statusBanner: String? = null,
     val sslPrompt: SslWarningPrompt? = null,
@@ -96,7 +101,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     val settings: StateFlow<BrowserSettings> = repository.settingsFlow.stateIn(
         viewModelScope,
-        SharingStarted.WhileSubscribed(5000),
+        SharingStarted.Eagerly,
         BrowserSettings(),
     )
 
@@ -116,53 +121,105 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch {
             repository.ensureDefaultBookmarks()
         }
+
+        // Auto-start embedded Tor if enabled by settings
         viewModelScope.launch {
-            settings.collect { currentSettings ->
-                try {
-                    val port = withContext(Dispatchers.IO) {
-                        repository.startOrSyncRelay(currentSettings)
+            settings.collect { s ->
+                if (s.useEmbeddedTor) {
+                    if (repository.torStateFlow.value.lifecycle == EmbeddedTorLifecycle.OFF) {
+                        repository.embeddedTor.startIfNeeded()
                     }
-                    // Apply WebView ProxyController strictly on Main thread
-                    repository.applyWebViewProxy(port)
-                    val torUp = withContext(Dispatchers.IO) {
-                        repository.checkSocksDaemonReachable(
-                            currentSettings.socksHost,
-                            currentSettings.socksPort,
-                        )
+                } else {
+                    if (repository.torStateFlow.value.lifecycle != EmbeddedTorLifecycle.OFF) {
+                        repository.embeddedTor.stop()
                     }
-                    val telemetry = withContext(Dispatchers.IO) {
-                        repository.getTelemetry()
-                    }
-                    _uiState.update {
-                        it.copy(
-                            telemetry = telemetry.copy(
-                                localPort = if (port > 0) port else telemetry.localPort,
-                            ),
-                            torSocksReachable = torUp,
-                        )
-                    }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Throwable) {
                 }
             }
         }
+
+        // Keep C++/JVM relay synchronized with settings + live embedded Tor SOCKS listener
+        viewModelScope.launch {
+            combine(settings, repository.torStateFlow) { s, tor -> s to tor }
+                .collect { (currentSettings, torState) ->
+                    try {
+                        val port = withContext(Dispatchers.IO) {
+                            repository.startOrSyncRelay(currentSettings, torState)
+                        }
+                        repository.applyWebViewProxy(port)
+
+                        val (upstreamHost, upstreamPort) = repository.resolveUpstreamSocks(currentSettings, torState)
+                        val torUp = if (currentSettings.useEmbeddedTor) {
+                            torState.isReady
+                        } else {
+                            withContext(Dispatchers.IO) {
+                                repository.checkSocksDaemonReachable(upstreamHost, upstreamPort)
+                            }
+                        }
+
+                        val telemetry = withContext(Dispatchers.IO) {
+                            repository.getTelemetry()
+                        }
+
+                        var releasedTabUrls: List<Pair<String, String>> = emptyList()
+                        _uiState.update { state ->
+                            val updatedTabs = if (torUp && state.tabs.any { it.waitingForTor }) {
+                                val released = mutableListOf<Pair<String, String>>()
+                                state.tabs.map { tab ->
+                                    if (tab.waitingForTor) {
+                                        released += tab.id to tab.url
+                                        tab.copy(waitingForTor = false, isLoading = true, progress = 15)
+                                    } else {
+                                        tab
+                                    }
+                                }.also { releasedTabUrls = released }
+                            } else {
+                                state.tabs
+                            }
+
+                            state.copy(
+                                tabs = updatedTabs,
+                                telemetry = telemetry.copy(
+                                    localPort = if (port > 0) port else telemetry.localPort,
+                                ),
+                                torState = torState,
+                                torSocksReachable = torUp,
+                            )
+                        }
+
+                        // If any already-mounted WebView was queued, load its URL now
+                        releasedTabUrls.forEach { (tabId, url) ->
+                            if (url.isNotBlank()) {
+                                webViewMap[tabId]?.loadUrl(url)
+                            }
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Throwable) {
+                    }
+                }
+        }
+
+        // Periodic telemetry poll
         viewModelScope.launch {
             while (true) {
                 delay(2000)
                 try {
                     val currentSettings = settings.value
+                    val torState = repository.torStateFlow.value
+                    val (upstreamHost, upstreamPort) = repository.resolveUpstreamSocks(currentSettings, torState)
                     val (torUp, telemetry) = withContext(Dispatchers.IO) {
-                        val up = repository.checkSocksDaemonReachable(
-                            currentSettings.socksHost,
-                            currentSettings.socksPort,
-                        )
+                        val up = if (currentSettings.useEmbeddedTor) {
+                            torState.isReady
+                        } else {
+                            repository.checkSocksDaemonReachable(upstreamHost, upstreamPort)
+                        }
                         val tel = repository.getTelemetry()
                         up to tel
                     }
                     _uiState.update {
                         it.copy(
                             telemetry = telemetry,
+                            torState = torState,
                             torSocksReachable = torUp,
                         )
                     }
@@ -193,16 +250,57 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         )
         if (resolvedUrl.isBlank()) return
 
+        val torState = repository.torStateFlow.value
+        val needsTor = resolvedUrl.contains(".onion", ignoreCase = true) ||
+            currentSettings.routingMode == RoutingMode.TOR_SOCKS5
+
+        val shouldWaitForEmbeddedTor = currentSettings.useEmbeddedTor && needsTor && !torState.isReady
+        if (currentSettings.useEmbeddedTor && needsTor && !torState.isReady) {
+            repository.embeddedTor.startIfNeeded()
+        }
+
         val tab = _uiState.value.activeTab
         _uiState.update { state ->
             val updated = state.tabs.mapIndexed { idx, t ->
                 if (idx == state.activeTabIndex) {
-                    t.copy(url = resolvedUrl, title = resolvedUrl, isLoading = true, progress = 10)
+                    t.copy(
+                        url = resolvedUrl,
+                        title = resolvedUrl,
+                        isLoading = true,
+                        progress = if (shouldWaitForEmbeddedTor) torState.bootstrapPercent.coerceAtLeast(5) else 10,
+                        waitingForTor = shouldWaitForEmbeddedTor,
+                    )
                 } else t
             }
             state.copy(tabs = updated, addressBarText = resolvedUrl)
         }
-        webViewMap[tab.id]?.loadUrl(resolvedUrl)
+
+        if (!shouldWaitForEmbeddedTor) {
+            webViewMap[tab.id]?.loadUrl(resolvedUrl)
+        }
+    }
+
+    fun proceedDirectBypassingTorWait() {
+        val tab = _uiState.value.activeTab
+        if (tab.url.isBlank() || tab.url.contains(".onion", ignoreCase = true)) return
+        viewModelScope.launch {
+            repository.preferences.update { it.copy(routingMode = RoutingMode.DIRECT_UNFILTERED) }
+            _uiState.update { state ->
+                val updated = state.tabs.mapIndexed { idx, t ->
+                    if (idx == state.activeTabIndex) t.copy(waitingForTor = false, isLoading = true, progress = 10) else t
+                }
+                state.copy(tabs = updated)
+            }
+            webViewMap[tab.id]?.loadUrl(tab.url)
+        }
+    }
+
+    fun retryEmbeddedTor() {
+        repository.embeddedTor.stop()
+        viewModelScope.launch {
+            delay(250)
+            repository.embeddedTor.startIfNeeded()
+        }
     }
 
     fun openUrlInNewTab(url: String) {
@@ -212,11 +310,20 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             currentSettings.searchEngine,
             currentSettings.customSearchUrl,
         )
+        val torState = repository.torStateFlow.value
+        val needsTor = resolved.contains(".onion", ignoreCase = true) ||
+            currentSettings.routingMode == RoutingMode.TOR_SOCKS5
+        val waitForTor = resolved.isNotBlank() && currentSettings.useEmbeddedTor && needsTor && !torState.isReady
+        if (waitForTor) {
+            repository.embeddedTor.startIfNeeded()
+        }
+
         val newTab = BrowserTab(
             title = resolved.ifBlank { "Start Page" },
             url = resolved,
             isLoading = resolved.isNotBlank(),
             isGhostTab = currentSettings.ephemeralGhostMode,
+            waitingForTor = waitForTor,
         )
         _uiState.update { state ->
             val nextTabs = state.tabs + newTab
@@ -282,7 +389,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         _uiState.update { state ->
             val updated = state.tabs.mapIndexed { idx, t ->
                 if (idx == state.activeTabIndex) {
-                    t.copy(url = "", title = "Start Page", isLoading = false, progress = 0)
+                    t.copy(url = "", title = "Start Page", isLoading = false, progress = 0, waitingForTor = false)
                 } else t
             }
             state.copy(tabs = updated, addressBarText = "")
@@ -310,6 +417,10 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     fun reloadOrStop() {
         val tab = _uiState.value.activeTab
+        if (tab.waitingForTor) {
+            retryEmbeddedTor()
+            return
+        }
         val wv = webViewMap[tab.id] ?: return
         if (tab.isLoading) {
             wv.stopLoading()
@@ -415,7 +526,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     fun burnIdentityAndRotateCircuit() {
         viewModelScope.launch {
             val activeId = _uiState.value.activeTab.id
-            val summary = repository.burnIdentity { webViewMap[activeId] }
+            val summary = repository.burnIdentity(settings.value.useEmbeddedTor) { webViewMap[activeId] }
             _uiState.update {
                 it.copy(
                     telemetry = repository.getTelemetry(),
@@ -490,6 +601,12 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun setUseEmbeddedTor(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.preferences.update { it.copy(useEmbeddedTor = enabled) }
+        }
+    }
+
     fun updateSocksConfig(host: String, port: Int) {
         viewModelScope.launch {
             repository.preferences.update {
@@ -531,6 +648,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         super.onCleared()
         webViewMap.values.forEach { it.destroy() }
         webViewMap.clear()
+        repository.embeddedTor.stop()
         OnionNativeEngine.stopRelay()
     }
 }

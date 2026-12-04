@@ -110,6 +110,8 @@ import com.example.R
 import com.example.data.local.BookmarkEntity
 import com.example.data.preferences.BrowserSettings
 import com.example.data.preferences.RoutingMode
+import com.example.tor.EmbeddedTorLifecycle
+import com.example.tor.EmbeddedTorState
 import com.example.ui.BrowserTab
 import com.example.ui.BrowserUiState
 import com.example.ui.BrowserViewModel
@@ -231,6 +233,14 @@ fun BrowserScreen(
                     onOpenCircuit = onOpenCircuit,
                     onOpenVault = onOpenVault,
                     onOpenSettings = onOpenSettings,
+                )
+            } else if (activeTab.waitingForTor) {
+                TorBootstrapOverlay(
+                    targetUrl = activeTab.url,
+                    torState = uiState.torState,
+                    onRetryTor = viewModel::retryEmbeddedTor,
+                    onProceedDirect = viewModel::proceedDirectBypassingTorWait,
+                    onCancel = viewModel::goHomeInActiveTab,
                 )
             } else {
                 UnfilteredWebViewHost(
@@ -537,22 +547,36 @@ private fun StartPageContent(
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                                 )
                             }
+                            val torState = uiState.torState
+                            val pillColor = when {
+                                uiState.torSocksReachable -> CyberEmeraldBright
+                                settings.useEmbeddedTor && torState.lifecycle == EmbeddedTorLifecycle.ERROR -> BurnCrimson
+                                settings.useEmbeddedTor -> AmberAlert
+                                else -> OnionVioletBright
+                            }
+                            val pillText = when {
+                                settings.useEmbeddedTor && torState.isReady ->
+                                    "TOR 0.4.9 :${torState.socksPort} LIVE"
+                                settings.useEmbeddedTor && torState.lifecycle == EmbeddedTorLifecycle.ERROR ->
+                                    "TOR ERROR (TAP)"
+                                settings.useEmbeddedTor ->
+                                    "TOR BOOT ${torState.bootstrapPercent}%"
+                                uiState.torSocksReachable ->
+                                    "SOCKS5 :${settings.socksPort} LIVE"
+                                else -> settings.routingMode.label.uppercase()
+                            }
                             Surface(
                                 shape = RoundedCornerShape(999.dp),
-                                color = if (uiState.torSocksReachable) {
-                                    CyberEmeraldBright.copy(alpha = 0.16f)
-                                } else {
-                                    OnionVioletBright.copy(alpha = 0.16f)
-                                },
+                                color = pillColor.copy(alpha = 0.16f),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .clickable { onOpenCircuit() }
+                                    .testTag("hero_tor_status_pill"),
                             ) {
                                 Text(
-                                    text = if (uiState.torSocksReachable) {
-                                        "TOR SOCKS5 :${settings.socksPort} LIVE"
-                                    } else {
-                                        settings.routingMode.label.uppercase()
-                                    },
+                                    text = pillText,
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = if (uiState.torSocksReachable) CyberEmeraldBright else OnionVioletBright,
+                                    color = pillColor,
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                                 )
                             }
@@ -1067,8 +1091,12 @@ private fun BrowserToolsSheet(
         )
         SheetActionRow(
             icon = Icons.Filled.Settings,
-            title = "Tor SOCKS5 & Privacy Settings",
-            subtitle = "${settings.routingMode.label} (${settings.socksHost}:${settings.socksPort})",
+            title = "Built-in Tor & Privacy Settings",
+            subtitle = if (settings.useEmbeddedTor) {
+                "${settings.routingMode.label} (${uiState.torState.bootstrapPercent}%)"
+            } else {
+                "${settings.routingMode.label} (${settings.socksHost}:${settings.socksPort})"
+            },
             onClick = onOpenSettings,
             tag = "sheet_settings_button",
         )
@@ -1124,3 +1152,119 @@ private fun SheetActionRow(
         }
     }
 }
+
+@Composable
+private fun TorBootstrapOverlay(
+    targetUrl: String,
+    torState: EmbeddedTorState,
+    onRetryTor: () -> Unit,
+    onProceedDirect: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    val isOnion = targetUrl.contains(".onion", ignoreCase = true)
+    val isError = torState.lifecycle == EmbeddedTorLifecycle.ERROR
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(20.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Card(
+            shape = MaterialTheme.shapes.large,
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            border = BorderStroke(
+                1.dp,
+                if (isError) BurnCrimson.copy(alpha = 0.6f) else CyberEmeraldBright.copy(alpha = 0.5f),
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 520.dp),
+        ) {
+            Column(
+                modifier = Modifier.padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Filled.Security,
+                        contentDescription = null,
+                        tint = if (isError) BurnCrimson else CyberEmeraldBright,
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        text = if (isOnion) "Opening .onion Hidden Service" else "Bootstrapping DeepOnion Tor",
+                        style = MaterialTheme.typography.titleLarge,
+                    )
+                }
+                Text(
+                    text = targetUrl,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = DeepCyan,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                LinearProgressIndicator(
+                    progress = { (torState.bootstrapPercent / 100f).coerceIn(0.05f, 1f) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .clip(RoundedCornerShape(3.dp)),
+                    color = if (isError) BurnCrimson else CyberEmeraldBright,
+                    trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                )
+                Text(
+                    text = "${torState.bootstrapPercent}% • ${torState.statusLine}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (isError) BurnCrimson else MaterialTheme.colorScheme.onSurface,
+                )
+                if (torState.lastNotice.isNotBlank()) {
+                    Text(
+                        text = torState.lastNotice,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Text(
+                    text = "Page will load automatically once the 3-hop Tor circuit completes.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (isError) {
+                        Button(
+                            onClick = onRetryTor,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("tor_overlay_retry_button"),
+                        ) {
+                            Text("Retry Tor")
+                        }
+                    } else if (!isOnion) {
+                        OutlinedButton(
+                            onClick = onProceedDirect,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("tor_overlay_direct_button"),
+                        ) {
+                            Text("Load Direct")
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = onCancel,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("tor_overlay_cancel_button"),
+                    ) {
+                        Text("Home")
+                    }
+                }
+            }
+        }
+    }
+}
+

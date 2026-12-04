@@ -18,8 +18,11 @@ import com.example.data.preferences.RoutingMode
 import com.example.data.preferences.SearchEngineOption
 import com.example.nativebridge.OnionNativeEngine
 import com.example.nativebridge.RelayTelemetry
+import com.example.tor.EmbeddedTorManager
+import com.example.tor.EmbeddedTorState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -42,29 +45,21 @@ class BrowserRepository(private val context: Context) {
     private val bookmarkDao = db.bookmarkDao()
     private val historyDao = db.historyDao()
     val preferences = BrowserPreferences(context)
+    val embeddedTor = EmbeddedTorManager.getInstance(context)
 
     val bookmarksFlow: Flow<List<BookmarkEntity>> = bookmarkDao.observeAll()
     val historyFlow: Flow<List<HistoryEntity>> = historyDao.observeRecent()
     val settingsFlow: Flow<BrowserSettings> = preferences.settingsFlow
+    val torStateFlow: StateFlow<EmbeddedTorState> = embeddedTor.state
 
     suspend fun ensureDefaultBookmarks() {
         if (bookmarkDao.count() == 0) {
             bookmarkDao.insertAll(
                 listOf(
                     BookmarkEntity(
-                        title = "DuckDuckGo Search",
-                        url = "https://duckduckgo.com",
-                        isOnion = false,
-                    ),
-                    BookmarkEntity(
                         title = "DuckDuckGo Onion v3",
                         url = "https://duckduckgogg42xjoc72x3sjasowoarfbgcmvfimaftt6twagswzczad.onion",
                         isOnion = true,
-                    ),
-                    BookmarkEntity(
-                        title = "Tor Project",
-                        url = "https://www.torproject.org",
-                        isOnion = false,
                     ),
                     BookmarkEntity(
                         title = "Check Tor Status",
@@ -74,6 +69,16 @@ class BrowserRepository(private val context: Context) {
                     BookmarkEntity(
                         title = "Ahmia Onion Index",
                         url = "https://ahmia.fi",
+                        isOnion = false,
+                    ),
+                    BookmarkEntity(
+                        title = "DuckDuckGo Search",
+                        url = "https://duckduckgo.com",
+                        isOnion = false,
+                    ),
+                    BookmarkEntity(
+                        title = "Tor Project",
+                        url = "https://www.torproject.org",
                         isOnion = false,
                     ),
                     BookmarkEntity(
@@ -132,13 +137,23 @@ class BrowserRepository(private val context: Context) {
 
     suspend fun clearHistory() = historyDao.clearAll()
 
-    fun startOrSyncRelay(settings: BrowserSettings): Int {
+    fun resolveUpstreamSocks(settings: BrowserSettings, torState: EmbeddedTorState): Pair<String, Int> {
+        return if (settings.useEmbeddedTor) {
+            val port = if (torState.socksPort > 0) torState.socksPort else settings.socksPort
+            torState.socksHost.ifBlank { "127.0.0.1" } to port
+        } else {
+            settings.socksHost to settings.socksPort
+        }
+    }
+
+    fun startOrSyncRelay(settings: BrowserSettings, torState: EmbeddedTorState): Int {
+        val (host, port) = resolveUpstreamSocks(settings, torState)
         val useTor = settings.routingMode == RoutingMode.TOR_SOCKS5
         return if (OnionNativeEngine.isRelayRunning()) {
-            OnionNativeEngine.updateUpstream(settings.socksHost, settings.socksPort, useTor)
+            OnionNativeEngine.updateUpstream(host, port, useTor)
             OnionNativeEngine.getTelemetry().localPort
         } else {
-            OnionNativeEngine.startRelay(0, settings.socksHost, settings.socksPort, useTor)
+            OnionNativeEngine.startRelay(0, host, port, useTor)
         }
     }
 
@@ -168,9 +183,9 @@ class BrowserRepository(private val context: Context) {
     fun getTelemetry(): RelayTelemetry = OnionNativeEngine.getTelemetry()
 
     fun checkSocksDaemonReachable(host: String, port: Int): Boolean =
-        OnionNativeEngine.isPortReachable(host, port)
+        port > 0 && OnionNativeEngine.isPortReachable(host, port)
 
-    suspend fun burnIdentity(webViewProvider: () -> WebView?): String = withContext(Dispatchers.Main) {
+    suspend fun burnIdentity(useEmbeddedTor: Boolean, webViewProvider: () -> WebView?): String = withContext(Dispatchers.Main) {
         CookieManager.getInstance().removeAllCookies(null)
         CookieManager.getInstance().flush()
         WebStorage.getInstance().deleteAllData()
@@ -180,15 +195,21 @@ class BrowserRepository(private val context: Context) {
             clearFormData()
         }
         withContext(Dispatchers.IO) {
-            OnionNativeEngine.rotateIdentity()
+            val rotated = OnionNativeEngine.rotateIdentity()
+            if (useEmbeddedTor) {
+                val newNym = embeddedTor.requestNewIdentity()
+                if (newNym) "$rotated | Tor NEWNYM sent" else rotated
+            } else {
+                rotated
+            }
         }
     }
 
     suspend fun inspectRawUrl(url: String, localRelayPort: Int): RawPageInspection = withContext(Dispatchers.IO) {
         try {
             val builder = OkHttpClient.Builder()
-                .connectTimeout(15, TimeUnit.SECONDS)
-                .readTimeout(20, TimeUnit.SECONDS)
+                .connectTimeout(35, TimeUnit.SECONDS)
+                .readTimeout(45, TimeUnit.SECONDS)
                 .followRedirects(true)
             if (localRelayPort > 0) {
                 builder.proxy(Proxy(Proxy.Type.HTTP, InetSocketAddress("127.0.0.1", localRelayPort)))
@@ -242,7 +263,6 @@ class BrowserRepository(private val context: Context) {
         ) {
             return trimmed
         }
-        // Check if input looks like a domain, .onion address, IPv4, or host:port
         val looksLikeHost = !trimmed.contains(' ') && (
             trimmed.contains(".onion", ignoreCase = true) ||
                 trimmed.contains('.') ||

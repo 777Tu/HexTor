@@ -337,7 +337,7 @@ private object JvmSocks5Relay {
     private fun handleClient(client: Socket) {
         activeStreams.incrementAndGet()
         try {
-            client.soTimeout = 30_000
+            client.soTimeout = 90_000
             val input = client.getInputStream()
             val output = client.getOutputStream()
 
@@ -419,7 +419,7 @@ private object JvmSocks5Relay {
                 return
             }
 
-            remote.soTimeout = 30_000
+            remote.soTimeout = 90_000
             if (isConnect) {
                 output.write("HTTP/1.1 200 Connection Established\r\n\r\n".toByteArray())
                 output.flush()

@@ -20,19 +20,34 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up JDK 17
+      - name: Set up JDK 21
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install Android NDK and CMake
+      - name: Configure Android SDK, NDK, and CMake
         run: |
-          yes | sdkmanager --licenses > /dev/null || true
-          sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          if [ ! -d "$SDK_ROOT" ]; then
+            echo "Android SDK not found at $SDK_ROOT"
+            exit 1
+          fi
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+
+          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -name sdkmanager -type f 2>/dev/null | sort -V | tail -n 1)"
+          if [ -z "$SDKMANAGER" ]; then
+            SDKMANAGER="$(command -v sdkmanager || true)"
+          fi
+          if [ -z "$SDKMANAGER" ]; then
+            echo "sdkmanager not found under $SDK_ROOT"
+            exit 1
+          fi
+
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses > /dev/null 2>&1 || true
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platforms;android-36" "build-tools;36.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platforms;android-36.1" > /dev/null 2>&1 || true
 
       - name: Prepare debug signing keystore
         run: |
@@ -52,15 +67,16 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Run unit tests
-        run: ./gradlew :app:testDebugUnitTest --tests "com.example.OnionEngineUnitTest" --tests "com.example.ExampleUnitTest" -PforceNativeBuild=true
+        run: ./gradlew :app:testDebugUnitTest --tests "com.example.OnionEngineUnitTest" --tests "com.example.ExampleUnitTest" -PforceNativeBuild=true --no-daemon
 
       - name: Build installable Debug APK (with C++17 native libs)
-        run: ./gradlew :app:assembleDebug -PforceNativeBuild=true
+        run: ./gradlew :app:assembleDebug -PforceNativeBuild=true --no-daemon
 
       - name: Prepare APK artifact
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk dist/DeepOnion-debug.apk
+          DEBUG_APK="$(find app/build/outputs/apk/debug -name '*.apk' | head -n 1)"
+          cp "$DEBUG_APK" dist/DeepOnion-debug.apk
 
       - name: Build signed Release APK (when signing secrets are configured)
         if: env.STORE_PASSWORD != '' && env.KEY_PASSWORD != '' && env.KEYSTORE_BASE64 != ''
@@ -70,7 +86,7 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           echo "$KEYSTORE_BASE64" | base64 -d > my-upload-key.jks
-          ./gradlew :app:assembleRelease -PforceNativeBuild=true
+          ./gradlew :app:assembleRelease -PforceNativeBuild=true --no-daemon
           cp app/build/outputs/apk/release/app-release.apk dist/DeepOnion-release.apk
 
       - name: Upload APK Artifact for download & install

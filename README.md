@@ -30,11 +30,6 @@ Unfiltered Android `.onion` v3 & clearnet privacy browser built with **Kotlin / 
 
 ---
 
-## Build APK
-
-### GitHub Actions (Automatic)
-Push to `main` or trigger **Build HexTor Android APK** in the **Actions** tab, then download `HexTor-APK` from workflow artifacts.
-
 ### Local Build
 ```bash
 gradle :app:testDebugUnitTest -PforceNativeBuild=true

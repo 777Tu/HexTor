@@ -465,7 +465,10 @@ void Socks5Relay::handle_client(int client_fd) {
         while (std::getline(hs, hline)) {
             if (!hline.empty() && hline.back() == '\r') hline.pop_back();
             if (hline.empty()) continue;
-            if (hline.rfind("Proxy-Connection:", 0) == 0 || hline.rfind("X-Requested-With:", 0) == 0) {
+            if (hline.rfind("Proxy-Connection:", 0) == 0 ||
+                hline.rfind("X-Requested-With:", 0) == 0 ||
+                hline.rfind("Referer:", 0) == 0 ||
+                hline.rfind("referer:", 0) == 0) {
                 continue;
             }
             rebuilt << hline << "\r\n";

@@ -412,7 +412,7 @@ private object JvmSocks5Relay {
 
             if (remote == null) {
                 val msg = "HTTP/1.1 502 Bad Gateway\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\n" +
-                    "DeepOnion relay could not reach $host:$port via ${if (routeViaTor) "SOCKS5 $socksHost:$socksPort" else "Direct"}.\n"
+                    "HexTor relay could not reach $host:$port via ${if (routeViaTor) "SOCKS5 $socksHost:$socksPort" else "Direct"}.\n"
                 output.write(msg.toByteArray())
                 output.flush()
                 client.close()
@@ -428,7 +428,8 @@ private object JvmSocks5Relay {
                     append("$method $target $version\r\n")
                     for (line in lines.drop(1)) {
                         if (line.startsWith("Proxy-Connection:", ignoreCase = true) ||
-                            line.startsWith("X-Requested-With:", ignoreCase = true)
+                            line.startsWith("X-Requested-With:", ignoreCase = true) ||
+                            line.startsWith("Referer:", ignoreCase = true)
                         ) {
                             continue
                         }

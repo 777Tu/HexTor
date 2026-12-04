@@ -18,6 +18,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -25,6 +26,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
@@ -44,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import com.example.data.preferences.BrowserSettings
 import com.example.data.preferences.RoutingMode
 import com.example.data.preferences.SearchEngineOption
+import com.example.privacy.SpoofProfile
 import com.example.ui.BrowserUiState
 import com.example.ui.BrowserViewModel
 import com.example.ui.theme.CyberEmeraldBright
@@ -68,7 +71,7 @@ fun SettingsScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Relay & Privacy Settings") },
+                title = { Text("Relay, Spoofing & Privacy") },
                 navigationIcon = {
                     IconButton(
                         onClick = onBack,
@@ -88,39 +91,102 @@ fun SettingsScreen(
                 .fillMaxSize()
                 .padding(padding),
             contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item {
+                val spoof = settings.spoofConfig
                 Card(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    border = BorderStroke(1.dp, CyberEmeraldBright.copy(alpha = 0.55f)),
                 ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Text("Routing Architecture", style = MaterialTheme.typography.titleLarge)
-                        Spacer(Modifier.height(8.dp))
-                        RoutingMode.entries.forEach { mode ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { viewModel.setRoutingMode(mode) }
-                                    .padding(vertical = 8.dp)
-                                    .testTag("routing_mode_${mode.name}"),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                RadioButton(
-                                    selected = settings.routingMode == mode,
-                                    onClick = { viewModel.setRoutingMode(mode) },
-                                )
-                                Spacer(Modifier.width(8.dp))
-                                Column {
-                                    Text(mode.label, style = MaterialTheme.typography.titleMedium)
-                                    Text(
-                                        mode.description,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Filled.Shield, contentDescription = null, tint = CyberEmeraldBright)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Anti-Fingerprint & Web Spoofing", style = MaterialTheme.typography.titleLarge)
+                        }
+                        SettingSwitchRow(
+                            title = "Default Web Spoofing Shield",
+                            subtitle = "Masks phone model, OS, GPU, screen, timezone & hardware IDs from every site",
+                            checked = spoof.enabled,
+                            onCheckedChange = viewModel::setSpoofEnabled,
+                            tag = "switch_spoof_enabled",
+                        )
+                        if (spoof.enabled) {
+                            Text(
+                                text = "Spoof Identity Profile",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = DeepCyan,
+                            )
+                            SpoofProfile.entries.forEach { profile ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { viewModel.setSpoofProfile(profile) }
+                                        .padding(vertical = 4.dp)
+                                        .testTag("spoof_profile_${profile.name}"),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    RadioButton(
+                                        selected = spoof.profile == profile,
+                                        onClick = { viewModel.setSpoofProfile(profile) },
                                     )
+                                    Spacer(Modifier.width(8.dp))
+                                    Column {
+                                        Text(profile.label, style = MaterialTheme.typography.titleMedium)
+                                        Text(
+                                            profile.description,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
                                 }
                             }
+                            SettingSwitchRow(
+                                title = "Block WebRTC IP Leaks",
+                                subtitle = "Disables RTCPeerConnection & media device enumeration",
+                                checked = spoof.blockWebRtc,
+                                onCheckedChange = { viewModel.setSpoofFlags(webRtc = it) },
+                                tag = "switch_spoof_webrtc",
+                            )
+                            SettingSwitchRow(
+                                title = "Spoof Canvas & Audio Hash",
+                                subtitle = "Injects per-session micro-noise into Canvas & AudioBuffer",
+                                checked = spoof.spoofCanvasAndAudio,
+                                onCheckedChange = { viewModel.setSpoofFlags(canvasAudio = it) },
+                                tag = "switch_spoof_canvas",
+                            )
+                            SettingSwitchRow(
+                                title = "Spoof WebGL GPU Vendor",
+                                subtitle = "Replaces mobile GPU renderer with generic desktop Mesa/ANGLE",
+                                checked = spoof.spoofWebGl,
+                                onCheckedChange = { viewModel.setSpoofFlags(webGl = it) },
+                                tag = "switch_spoof_webgl",
+                            )
+                            SettingSwitchRow(
+                                title = "Force UTC Timezone & en-US",
+                                subtitle = "Prevents local timezone & locale correlation",
+                                checked = spoof.spoofTimezoneUtc,
+                                onCheckedChange = { viewModel.setSpoofFlags(tzUtc = it) },
+                                tag = "switch_spoof_tz",
+                            )
+                            SettingSwitchRow(
+                                title = "Spoof Screen & Hardware",
+                                subtitle = "Masks screen resolution, DPR, CPU cores & RAM",
+                                checked = spoof.spoofScreenMetrics && spoof.spoofHardwareStats,
+                                onCheckedChange = { viewModel.setSpoofFlags(screen = it, hardware = it) },
+                                tag = "switch_spoof_hw",
+                            )
+                            SettingSwitchRow(
+                                title = "Block Battery, Geo & Network API",
+                                subtitle = "Disables battery status, geolocation & connection hints",
+                                checked = spoof.blockSensorsAndBattery,
+                                onCheckedChange = { viewModel.setSpoofFlags(sensors = it) },
+                                tag = "switch_spoof_sensors",
+                            )
                         }
                     }
                 }
@@ -130,7 +196,7 @@ fun SettingsScreen(
                 val torState = uiState.torState
                 Card(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    border = BorderStroke(1.dp, CyberEmeraldBright.copy(alpha = 0.4f)),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                 ) {
                     Column(
                         modifier = Modifier.padding(16.dp),
@@ -143,7 +209,7 @@ fun SettingsScreen(
                         }
                         SettingSwitchRow(
                             title = "Use Built-in Tor Engine",
-                            subtitle = "Runs Tor inside DeepOnion so .onion v3 & dark web links work without Orbot",
+                            subtitle = "Runs Tor inside HexTor so .onion v3 & dark web links work without Orbot",
                             checked = settings.useEmbeddedTor,
                             onCheckedChange = viewModel::setUseEmbeddedTor,
                             tag = "switch_embedded_tor",
@@ -152,7 +218,7 @@ fun SettingsScreen(
                             Text(
                                 text = "${torState.statusLine} (${torState.bootstrapPercent}%)",
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = if (torState.isReady) CyberEmeraldBright else OnionVioletBright,
+                                color = if (torState.isReady) CyberEmeraldBright else DeepCyan,
                             )
                             if (torState.lastNotice.isNotBlank()) {
                                 Text(
@@ -186,7 +252,7 @@ fun SettingsScreen(
                                 OutlinedTextField(
                                     value = socksHostInput,
                                     onValueChange = { socksHostInput = it },
-                                    label = { Text("SOCKS5 Host") },
+                                    label = { Text("SOCKS5 / Proxy Host") },
                                     singleLine = true,
                                     textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = JetBrainsMonoFamily),
                                     modifier = Modifier
@@ -225,11 +291,61 @@ fun SettingsScreen(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                 ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Text("Routing Architecture", style = MaterialTheme.typography.titleLarge)
+                        Spacer(Modifier.height(8.dp))
+                        RoutingMode.entries.forEach { mode ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { viewModel.setRoutingMode(mode) }
+                                    .padding(vertical = 8.dp)
+                                    .testTag("routing_mode_${mode.name}"),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                RadioButton(
+                                    selected = settings.routingMode == mode,
+                                    onClick = { viewModel.setRoutingMode(mode) },
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Column {
+                                    Text(mode.label, style = MaterialTheme.typography.titleMedium)
+                                    Text(
+                                        mode.description,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            item {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                ) {
                     Column(
                         modifier = Modifier.padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Text("Zero-Filter & Privacy Controls", style = MaterialTheme.typography.titleLarge)
+                        Text("Zero-Filter & Display Controls", style = MaterialTheme.typography.titleLarge)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text("Default Page Zoom: ${settings.pageZoomPercent}%", style = MaterialTheme.typography.titleMedium)
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                OutlinedButton(onClick = { viewModel.adjustPageZoom(-10) }) { Text("-") }
+                                OutlinedButton(onClick = { viewModel.resetPageZoom() }) { Text("100%") }
+                                OutlinedButton(onClick = { viewModel.adjustPageZoom(10) }) { Text("+") }
+                            }
+                        }
                         SettingSwitchRow(
                             title = "Ephemeral Ghost Mode",
                             subtitle = "Never write browsing history or site DBs to disk",
@@ -239,17 +355,17 @@ fun SettingsScreen(
                         )
                         SettingSwitchRow(
                             title = "JavaScript Engine",
-                            subtitle = "Disable for maximum hidden-service hardening",
+                            subtitle = "Disable for strict static hidden-service hardening",
                             checked = settings.javascriptEnabled,
                             onCheckedChange = viewModel::setJavascriptEnabled,
                             tag = "switch_js",
                         )
                         SettingSwitchRow(
-                            title = "Desktop User-Agent",
-                            subtitle = "Mask mobile device model with Firefox ESR desktop UA",
-                            checked = settings.desktopUserAgent,
-                            onCheckedChange = viewModel::setDesktopUserAgent,
-                            tag = "switch_desktop_ua",
+                            title = "Strip Referer Header",
+                            subtitle = "Strips Referer & X-Requested-With inside native relay",
+                            checked = settings.stripReferer,
+                            onCheckedChange = viewModel::setStripReferer,
+                            tag = "switch_strip_referer",
                         )
                         SettingSwitchRow(
                             title = "Block Third-Party Cookies",
@@ -306,7 +422,7 @@ fun SettingsScreen(
             item {
                 Card(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    border = BorderStroke(1.dp, OnionVioletBright.copy(alpha = 0.4f)),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                 ) {
                     Column(
                         modifier = Modifier.padding(16.dp),
@@ -315,18 +431,12 @@ fun SettingsScreen(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Filled.Build, contentDescription = null, tint = DeepCyan)
                             Spacer(Modifier.width(8.dp))
-                            Text("C++17 NDK & GitHub CI/CD", style = MaterialTheme.typography.titleLarge)
+                            Text("C++17 NDK Engine", style = MaterialTheme.typography.titleLarge)
                         }
-                        Text(
-                            text = "Native C++17 engine sources (onion_crypto.cpp, socks5_relay.cpp, jni_bridge.cpp) " +
-                                "compile automatically via .github/workflows/android-build.yml for arm64-v8a, armeabi-v7a, and x86_64.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
                         Text(
                             text = "Active Runtime: ${uiState.telemetry.engineName}",
                             style = MaterialTheme.typography.labelMedium,
-                            color = CyberEmeraldBright,
+                            color = OnionVioletBright,
                         )
                     }
                 }
@@ -346,7 +456,7 @@ private fun SettingSwitchRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 6.dp),
+            .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {

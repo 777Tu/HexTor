@@ -53,41 +53,47 @@ class BrowserRepository(private val context: Context) {
     val torStateFlow: StateFlow<EmbeddedTorState> = embeddedTor.state
 
     suspend fun ensureDefaultBookmarks() {
+        val requiredBookmarks = listOf(
+            BookmarkEntity(
+                title = "Toracle Onion Search",
+                url = "http://toraclexbx3ue32up7wnwkkiqrn3mndh2wvljjej5trspwxv24zzxyid.onion/",
+                isOnion = true,
+            ),
+            BookmarkEntity(
+                title = "DuckDuckGo Onion v3",
+                url = "https://duckduckgogg42xjoc72x3sjasowoarfbgcmvfimaftt6twagswzczad.onion",
+                isOnion = true,
+            ),
+            BookmarkEntity(
+                title = "Temp Gmail (Emailnator)",
+                url = "https://www.emailnator.com/",
+                isOnion = false,
+            ),
+            BookmarkEntity(
+                title = "Check Tor Status",
+                url = "https://check.torproject.org",
+                isOnion = false,
+            ),
+            BookmarkEntity(
+                title = "Ahmia Onion Index",
+                url = "https://ahmia.fi",
+                isOnion = false,
+            ),
+            BookmarkEntity(
+                title = "DuckDuckGo Search",
+                url = "https://duckduckgo.com",
+                isOnion = false,
+            ),
+        )
         if (bookmarkDao.count() == 0) {
-            bookmarkDao.insertAll(
-                listOf(
-                    BookmarkEntity(
-                        title = "DuckDuckGo Onion v3",
-                        url = "https://duckduckgogg42xjoc72x3sjasowoarfbgcmvfimaftt6twagswzczad.onion",
-                        isOnion = true,
-                    ),
-                    BookmarkEntity(
-                        title = "Check Tor Status",
-                        url = "https://check.torproject.org",
-                        isOnion = false,
-                    ),
-                    BookmarkEntity(
-                        title = "Ahmia Onion Index",
-                        url = "https://ahmia.fi",
-                        isOnion = false,
-                    ),
-                    BookmarkEntity(
-                        title = "DuckDuckGo Search",
-                        url = "https://duckduckgo.com",
-                        isOnion = false,
-                    ),
-                    BookmarkEntity(
-                        title = "Tor Project",
-                        url = "https://www.torproject.org",
-                        isOnion = false,
-                    ),
-                    BookmarkEntity(
-                        title = "SearXNG Instances",
-                        url = "https://searx.space",
-                        isOnion = false,
-                    ),
-                )
-            )
+            bookmarkDao.insertAll(requiredBookmarks)
+        } else {
+            // Ensure newly added essential dark-web search & temp-mail shortcuts exist on upgrades
+            requiredBookmarks.take(3).forEach { essential ->
+                if (!bookmarkDao.exists(essential.url)) {
+                    bookmarkDao.insert(essential)
+                }
+            }
         }
     }
 

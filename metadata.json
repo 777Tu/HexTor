@@ -1,6 +1,6 @@
 {
-  "name": "DeepOnion",
-  "description": "Unfiltered C++ and Kotlin onion browser with SOCKS5/Tor routing, zero-filter WebView, native packet telemetry, and GitHub Actions CI.",
+  "name": "HexTor",
+  "description": "Unfiltered C++17 and Kotlin Tor browser with embedded Tor 0.4.9, anti-fingerprint spoofing, Eruda-style web inspector, multi-tab split view, and live translation.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

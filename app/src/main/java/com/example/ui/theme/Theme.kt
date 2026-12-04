@@ -10,16 +10,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
 private val DeepOnionDarkScheme = darkColorScheme(
-    primary = OnionVioletBright,
-    onPrimary = Color(0xFF1A072E),
-    primaryContainer = OnionVioletDark,
-    onPrimaryContainer = Color(0xFFF3E8FF),
-    secondary = CyberEmeraldBright,
-    onSecondary = Color(0xFF022C22),
-    secondaryContainer = CyberEmeraldDark,
-    onSecondaryContainer = Color(0xFFD1FAE5),
-    tertiary = DeepCyan,
-    onTertiary = Color(0xFF082F49),
+    primary = TerminalEmerald,
+    onPrimary = Color(0xFF031A10),
+    primaryContainer = TerminalEmeraldDark,
+    onPrimaryContainer = Color(0xFFD1FAE5),
+    secondary = DeepCyan,
+    onSecondary = Color(0xFF05202E),
+    secondaryContainer = OnionVioletDark,
+    onSecondaryContainer = Color(0xFFE0F2FE),
+    tertiary = AmberAlert,
+    onTertiary = Color(0xFF271702),
     background = ObsidianBg,
     onBackground = TextPrimary,
     surface = ObsidianSurface,
@@ -35,14 +35,14 @@ private val DeepOnionDarkScheme = darkColorScheme(
 )
 
 private val DeepOnionLightScheme = lightColorScheme(
-    primary = OnionViolet,
+    primary = TerminalEmeraldDim,
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFF3E8FF),
-    onPrimaryContainer = Color(0xFF2E1065),
-    secondary = CyberEmerald,
+    primaryContainer = Color(0xFFD1FAE5),
+    onPrimaryContainer = Color(0xFF064E3B),
+    secondary = DeepCyan,
     onSecondary = Color.White,
-    secondaryContainer = Color(0xFFD1FAE5),
-    onSecondaryContainer = Color(0xFF064E3B),
+    secondaryContainer = Color(0xFFE0F2FE),
+    onSecondaryContainer = Color(0xFF0C4A6E),
     background = LightBg,
     onBackground = LightTextPrimary,
     surface = LightSurface,
@@ -54,12 +54,13 @@ private val DeepOnionLightScheme = lightColorScheme(
     onError = Color.White,
 )
 
+// Crisp technical geometry — sharp mature edges instead of rounded bubbles
 val DeepOnionShapes = Shapes(
-    extraSmall = RoundedCornerShape(8.dp),
-    small = RoundedCornerShape(12.dp),
-    medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(22.dp),
-    extraLarge = RoundedCornerShape(28.dp),
+    extraSmall = RoundedCornerShape(3.dp),
+    small = RoundedCornerShape(5.dp),
+    medium = RoundedCornerShape(6.dp),
+    large = RoundedCornerShape(8.dp),
+    extraLarge = RoundedCornerShape(10.dp),
 )
 
 @Composable

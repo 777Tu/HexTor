@@ -77,9 +77,11 @@ fun DeepOnionApp(
             TabsScreen(
                 tabs = uiState.tabs,
                 activeTabIndex = uiState.activeTabIndex,
+                splitTabIds = uiState.splitTabIds,
                 onSelectTab = viewModel::selectTab,
+                onToggleSplitTab = viewModel::toggleTabInSplitView,
                 onCloseTab = viewModel::closeTab,
-                onNewTab = viewModel::addNewBlankTab,
+                onNewTab = { joinSplit -> viewModel.addNewBlankTab(joinSplit = joinSplit) },
                 onBurnAll = viewModel::burnIdentityAndRotateCircuit,
                 onBack = { navController.popBackStack() },
             )
@@ -92,10 +94,22 @@ fun DeepOnionApp(
             )
         }
         composable(ROUTE_VAULT) {
+            @Suppress("DEPRECATION")
+            val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
             VaultScreen(
                 bookmarks = bookmarks,
                 history = history,
                 ephemeralGhostMode = settings.ephemeralGhostMode,
+                tempEmailSession = uiState.tempEmailSession,
+                isGeneratingTempEmail = uiState.isGeneratingTempEmail,
+                tempMailShortcuts = viewModel.tempMailShortcuts,
+                onGenerateTempEmail = {
+                    viewModel.generateTempEmail { addr ->
+                        clipboard.setText(androidx.compose.ui.text.AnnotatedString(addr))
+                    }
+                },
+                onRefreshTempInbox = viewModel::refreshTempInbox,
+                onNotifyCopied = viewModel::showBanner,
                 onOpenUrl = { url -> viewModel.navigateActiveTab(url) },
                 onAddBookmark = viewModel::addManualBookmark,
                 onDeleteBookmark = viewModel::deleteBookmark,

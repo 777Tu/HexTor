@@ -35,7 +35,7 @@ class LocalDiagnosticAiRepository : OnionAiRepository {
         val headerLines = headersPreview.lines().filter { it.isNotBlank() }.take(10)
 
         val report = buildString {
-            appendLine("DeepOnion Local Diagnostic Report")
+            appendLine("HexTor Local Diagnostic Report")
             appendLine("Query: ${query.ifBlank { "Inspect current session & target" }}")
             appendLine()
             appendLine("• Target URL: ${currentUrl.ifBlank { "Start Page (no active URL)" }}")
@@ -54,7 +54,7 @@ class LocalDiagnosticAiRepository : OnionAiRepository {
         return OnionAnalysisResult(
             summary = report,
             isFirebaseAiActive = false,
-            notice = "Cloud Gemini Thinking Mode requires Firebase AI Logic setup in AI Studio. Currently running offline local circuit & header diagnostics.",
+            notice = "Running offline local circuit & HTTP header diagnostics.",
         )
     }
 }

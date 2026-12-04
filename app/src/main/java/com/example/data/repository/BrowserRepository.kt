@@ -130,7 +130,7 @@ class BrowserRepository(private val context: Context) {
 
     suspend fun recordVisit(title: String, url: String, ephemeralMode: Boolean) {
         if (ephemeralMode) return
-        if (url.isBlank() || url == "about:blank" || url.startsWith("deeponion://")) return
+        if (url.isBlank() || url == "about:blank" || url.startsWith("hextor://")) return
         historyDao.insert(
             HistoryEntity(
                 title = title.ifBlank { url },
@@ -145,7 +145,7 @@ class BrowserRepository(private val context: Context) {
 
     fun resolveUpstreamSocks(settings: BrowserSettings, torState: EmbeddedTorState): Pair<String, Int> {
         return if (settings.useEmbeddedTor) {
-            val port = if (torState.socksPort > 0) torState.socksPort else settings.socksPort
+            val port = if (torState.socksPort > 0) torState.socksPort else 0
             torState.socksHost.ifBlank { "127.0.0.1" } to port
         } else {
             settings.socksHost to settings.socksPort
@@ -166,20 +166,22 @@ class BrowserRepository(private val context: Context) {
     /**
      * Must be called on the Android Main (UI) thread because Chromium's ProxyController
      * initializes WebView provider state and enforces UI-thread affinity.
+     * Never calls .addDirect() so WebView cannot leak real ISP IP on relay/Tor failures.
      */
-    fun applyWebViewProxy(localPort: Int) {
+    fun applyWebViewProxy(localPort: Int, onApplied: (Int) -> Unit = {}) {
         if (localPort <= 0) return
         try {
             if (WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
                 val proxyConfig = ProxyConfig.Builder()
                     .addProxyRule("http://127.0.0.1:$localPort")
-                    .addDirect()
                     .build()
                 ProxyController.getInstance().setProxyOverride(
                     proxyConfig,
                     ContextCompat.getMainExecutor(context),
-                    {},
+                    { onApplied(localPort) },
                 )
+            } else {
+                onApplied(localPort)
             }
         } catch (t: Throwable) {
             Log.e("BrowserRepository", "Failed to apply WebView ProxyOverride", t)

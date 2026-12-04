@@ -5,12 +5,18 @@ import android.os.Build
 import android.webkit.CookieManager
 import android.webkit.WebSettings
 import android.webkit.WebView
+import androidx.webkit.ScriptHandler
 import androidx.webkit.UserAgentMetadata
 import androidx.webkit.WebSettingsCompat
+import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import com.example.data.preferences.BrowserSettings
+import com.example.devtools.WebInspectorInjector
+import java.util.WeakHashMap
 
 object WebViewHardening {
+
+    private val documentStartScripts = WeakHashMap<WebView, Pair<String, ScriptHandler>>()
 
     val isRequestedWithControlSupported: Boolean
         get() = runCatching {
@@ -20,6 +26,11 @@ object WebViewHardening {
     val isUserAgentMetadataSupported: Boolean
         get() = runCatching {
             WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)
+        }.getOrDefault(false)
+
+    val isDocumentStartScriptSupported: Boolean
+        get() = runCatching {
+            WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
         }.getOrDefault(false)
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -56,7 +67,7 @@ object WebViewHardening {
             sessionEpoch = sessionEpoch,
         )
 
-        // Strip X-Requested-With: <packageName> HTTP header so websites do not see app package identity
+        // Strip X-Requested-With: <packageName> HTTP header when supported by Chromium WebView
         if (spoof.enabled && spoof.stripRequestedWithHeader && isRequestedWithControlSupported) {
             runCatching {
                 WebSettingsCompat.setRequestedWithHeaderOriginAllowList(ws, emptySet())
@@ -93,7 +104,38 @@ object WebViewHardening {
             }
         }
 
+        // Install synchronous Document-Start script so WebRTC/Timezone/Canvas/Navigator shields run BEFORE any website JS
+        if (settings.javascriptEnabled && isDocumentStartScriptSupported) {
+            installDocumentStartHooks(webView, settings, sessionEpoch)
+        }
+
         CookieManager.getInstance().setAcceptCookie(true)
         CookieManager.getInstance().setAcceptThirdPartyCookies(webView, !settings.blockThirdPartyCookies)
+    }
+
+    private fun installDocumentStartHooks(
+        webView: WebView,
+        settings: BrowserSettings,
+        sessionEpoch: Long,
+    ) {
+        val spoofScript = WebSpoofingEngine.buildAntiFingerprintScript(settings.spoofConfig, sessionEpoch)
+        val combined = buildString {
+            append(WebInspectorInjector.buildEarlyHooksScript())
+            if (spoofScript.isNotBlank()) {
+                append('\n')
+                append(spoofScript)
+            }
+        }
+        val sig = combined.hashCode().toString()
+        val existing = synchronized(documentStartScripts) { documentStartScripts[webView] }
+        if (existing?.first == sig) return
+
+        runCatching {
+            existing?.second?.remove()
+            val handler = WebViewCompat.addDocumentStartJavaScript(webView, combined, setOf("*"))
+            synchronized(documentStartScripts) {
+                documentStartScripts[webView] = sig to handler
+            }
+        }
     }
 }

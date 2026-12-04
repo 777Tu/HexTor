@@ -441,7 +441,7 @@ void Socks5Relay::handle_client(int client_fd) {
     if (remote_fd < 0) {
         const std::string err =
             "HTTP/1.1 502 Bad Gateway\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\n"
-            "DeepOnion relay could not reach upstream target (check Tor SOCKS5 / Orbot if accessing .onion).\n";
+            "HexTor relay could not reach upstream target (check built-in Tor 0.4.9 / SOCKS5 if accessing .onion).\n";
         send_all(client_fd, reinterpret_cast<const uint8_t*>(err.data()), err.size());
         ::close(client_fd);
         active_streams_.fetch_sub(1);

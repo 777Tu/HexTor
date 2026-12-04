@@ -340,7 +340,13 @@ fun WebsiteFootprintScreen(
                             "RTCPeerConnection" to (probeValues["webRtc"] ?: "-"),
                             "navigator.mediaDevices" to (probeValues["mediaDevices"] ?: "-"),
                             "Battery / Network API" to "${probeValues["batteryApi"] ?: "-"} / ${probeValues["connectionApi"] ?: "-"}",
-                            "X-Requested-With Strip" to if (WebViewHardening.isRequestedWithControlSupported && spoof.stripRequestedWithHeader) "Stripped by WebView" else "Unsupported/Exposed",
+                            "X-Requested-With Strip" to when {
+                                !spoof.enabled || !spoof.stripRequestedWithHeader -> "Disabled (Exposed)"
+                                WebViewHardening.isRequestedWithControlSupported -> "Stripped by WebView"
+                                else -> "HTTP/.onion stripped; HTTPS ID: com.bnd.hextor.v7k9mx"
+                            },
+                            "Document-Start Injection" to if (WebViewHardening.isDocumentStartScriptSupported) "Active (Pre-DOM Sync)" else "PageStart Fallback",
+                            "Fail-Closed Proxy Bind" to if (uiState.proxyBoundPort > 0) "Locked 127.0.0.1:${uiState.proxyBoundPort} (No Direct)" else "Pending bind...",
                             "Sec-CH-UA Metadata Override" to if (WebViewHardening.isUserAgentMetadataSupported && spoof.spoofClientHints) "Synced with Profile" else "Chromium Default",
                         )
                         rows.forEachIndexed { idx, (label, valStr) ->
@@ -397,15 +403,16 @@ private fun buildAuditChecks(
         )
     }
 
-    val torLive = uiState.torSocksReachable && settings.routingMode == RoutingMode.TOR_SOCKS5
+    val proxyLocked = uiState.proxyBoundPort > 0
+    val torLive = uiState.torSocksReachable && settings.routingMode == RoutingMode.TOR_SOCKS5 && proxyLocked
     list += AuditCheckItem(
-        title = "Tor Exit IP & Remote DNS (ATYP 0x03)",
+        title = "Tor Exit IP & Fail-Closed Proxy",
         detail = if (torLive) {
-            "All clearnet, .onion, and DNS queries exit via Tor 0.4.9 (port ${uiState.torState.socksPort}). Your ISP IP & DNS are hidden."
+            "WebView locked on 127.0.0.1:${uiState.proxyBoundPort} (no direct fallback) -> Tor 0.4.9 :${uiState.torState.socksPort}. ISP IP & DNS hidden."
         } else if (settings.routingMode == RoutingMode.DIRECT_UNFILTERED) {
             "Direct Clearnet Mode is selected — clearnet websites see your phone's IP (only .onion uses Tor)."
         } else {
-            "Tor is bootstrapping (${uiState.torState.bootstrapPercent}%). Traffic pauses until Tor circuit is ready."
+            "Tor is bootstrapping (${uiState.torState.bootstrapPercent}%). Traffic pauses until Tor & proxy lock are ready."
         },
         status = when {
             torLive -> AuditStatus.PASS
@@ -414,15 +421,22 @@ private fun buildAuditChecks(
         },
     )
 
-    val reqWithOk = spoof.enabled && spoof.stripRequestedWithHeader && WebViewHardening.isRequestedWithControlSupported
+    val reqWithAllowlist = spoof.enabled && spoof.stripRequestedWithHeader && WebViewHardening.isRequestedWithControlSupported
     list += AuditCheckItem(
         title = "X-Requested-With Package Header",
-        detail = if (reqWithOk) {
-            "Stripped via AndroidX WebSettingsCompat — app package ID is NOT leaked in HTTP headers."
-        } else {
-            "App package name may be sent in X-Requested-With HTTP header."
+        detail = when {
+            !spoof.enabled || !spoof.stripRequestedWithHeader ->
+                "X-Requested-With stripping is turned off."
+            reqWithAllowlist ->
+                "Stripped via AndroidX WebSettingsCompat — app package ID is hidden."
+            else ->
+                "C++ relay strips X-Requested-With on HTTP/.onion. Your Android WebView build does not support allowlist removal on HTTPS (shows com.bnd.hextor.v7k9mx)."
         },
-        status = if (reqWithOk) AuditStatus.PASS else AuditStatus.LEAK,
+        status = when {
+            !spoof.enabled || !spoof.stripRequestedWithHeader -> AuditStatus.LEAK
+            reqWithAllowlist -> AuditStatus.PASS
+            else -> AuditStatus.WARN
+        },
     )
 
     val chOk = spoof.enabled && spoof.spoofClientHints && WebViewHardening.isUserAgentMetadataSupported
@@ -455,7 +469,11 @@ private fun buildAuditChecks(
     list += AuditCheckItem(
         title = "WebRTC & MediaDevices IP Leak",
         detail = if (rtcBlocked) {
-            "RTCPeerConnection & navigator.mediaDevices neutralized — local/ISP IP cannot leak over WebRTC."
+            if (WebViewHardening.isDocumentStartScriptSupported) {
+                "Blocked at Document-Start before page scripts run — local/ISP IP cannot leak over WebRTC."
+            } else {
+                "RTCPeerConnection & navigator.mediaDevices neutralized."
+            }
         } else {
             "WebRTC or MediaDevices API is exposed."
         },

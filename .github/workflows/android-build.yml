@@ -1,4 +1,4 @@
-name: Build DeepOnion Android APK
+name: Build HexTor Android APK
 
 on:
   push:
@@ -75,7 +75,7 @@ jobs:
         run: |
           mkdir -p dist
           DEBUG_APK="$(find app/build/outputs/apk/debug -name '*.apk' | head -n 1)"
-          cp "$DEBUG_APK" dist/DeepOnion-debug.apk
+          cp "$DEBUG_APK" dist/HexTor-debug.apk
 
       - name: Build signed Release APK (when signing secrets are configured)
         if: env.STORE_PASSWORD != '' && env.KEY_PASSWORD != '' && env.KEYSTORE_BASE64 != ''
@@ -87,12 +87,12 @@ jobs:
           echo "$KEYSTORE_BASE64" | base64 -d > my-upload-key.jks
           gradle :app:assembleRelease -PforceNativeBuild=true --no-daemon
           RELEASE_APK="$(find app/build/outputs/apk/release -name '*.apk' | head -n 1)"
-          cp "$RELEASE_APK" dist/DeepOnion-release.apk
+          cp "$RELEASE_APK" dist/HexTor-release.apk
 
       - name: Upload APK Artifact for download & install
         uses: actions/upload-artifact@v4
         with:
-          name: DeepOnion-APK
+          name: HexTor-APK
           path: dist/*.apk
           retention-days: 30
 

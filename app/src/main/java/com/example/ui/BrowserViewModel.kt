@@ -90,6 +90,7 @@ data class BrowserUiState(
     ),
     val torState: EmbeddedTorState = EmbeddedTorState(),
     val torSocksReachable: Boolean = false,
+    val proxyBoundPort: Int = 0,
     val statusBanner: String? = null,
     val sslPrompt: SslWarningPrompt? = null,
     val inspection: RawPageInspection? = null,
@@ -173,7 +174,33 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                         val port = withContext(Dispatchers.IO) {
                             repository.startOrSyncRelay(currentSettings, torState)
                         }
-                        repository.applyWebViewProxy(port)
+                        if (port > 0) {
+                            repository.applyWebViewProxy(port) { boundPort ->
+                                _uiState.update { state ->
+                                    var delayedUrls: List<Pair<String, String>> = emptyList()
+                                    val canReleaseNow = state.torSocksReachable || currentSettings.routingMode == RoutingMode.DIRECT_UNFILTERED
+                                    val nextTabs = if (canReleaseNow && state.tabs.any { it.waitingForTor }) {
+                                        val list = mutableListOf<Pair<String, String>>()
+                                        state.tabs.map { tab ->
+                                            val needsTor = tab.url.contains(".onion", ignoreCase = true) ||
+                                                currentSettings.routingMode == RoutingMode.TOR_SOCKS5
+                                            if (tab.waitingForTor && (!needsTor || state.torSocksReachable)) {
+                                                list += tab.id to tab.url
+                                                tab.copy(waitingForTor = false, isLoading = true, progress = 15)
+                                            } else {
+                                                tab
+                                            }
+                                        }.also { delayedUrls = list }
+                                    } else {
+                                        state.tabs
+                                    }
+                                    delayedUrls.forEach { (tabId, url) ->
+                                        if (url.isNotBlank()) webViewMap[tabId]?.loadUrl(url)
+                                    }
+                                    state.copy(tabs = nextTabs, proxyBoundPort = boundPort)
+                                }
+                            }
+                        }
 
                         val (upstreamHost, upstreamPort) = repository.resolveUpstreamSocks(currentSettings, torState)
                         val torUp = if (currentSettings.useEmbeddedTor) {
@@ -190,10 +217,13 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
                         var releasedTabUrls: List<Pair<String, String>> = emptyList()
                         _uiState.update { state ->
-                            val updatedTabs = if (torUp && state.tabs.any { it.waitingForTor }) {
+                            val proxyReady = state.proxyBoundPort > 0
+                            val updatedTabs = if (proxyReady && state.tabs.any { it.waitingForTor }) {
                                 val released = mutableListOf<Pair<String, String>>()
                                 state.tabs.map { tab ->
-                                    if (tab.waitingForTor) {
+                                    val needsTor = tab.url.contains(".onion", ignoreCase = true) ||
+                                        currentSettings.routingMode == RoutingMode.TOR_SOCKS5
+                                    if (tab.waitingForTor && (!needsTor || torUp)) {
                                         released += tab.id to tab.url
                                         tab.copy(waitingForTor = false, isLoading = true, progress = 15)
                                     } else {
@@ -301,9 +331,12 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         val torState = repository.torStateFlow.value
         val needsTor = resolvedUrl.contains(".onion", ignoreCase = true) ||
             currentSettings.routingMode == RoutingMode.TOR_SOCKS5
+        val torReady = _uiState.value.torSocksReachable ||
+            (currentSettings.useEmbeddedTor && torState.isReady)
+        val proxyReady = _uiState.value.proxyBoundPort > 0
 
-        val shouldWaitForEmbeddedTor = currentSettings.useEmbeddedTor && needsTor && !torState.isReady
-        if (shouldWaitForEmbeddedTor) {
+        val shouldWaitForTorOrProxy = !proxyReady || (needsTor && !torReady)
+        if (needsTor && currentSettings.useEmbeddedTor && !torState.isReady) {
             repository.embeddedTor.startIfNeeded()
         }
 
@@ -315,8 +348,8 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                         url = resolvedUrl,
                         title = resolvedUrl,
                         isLoading = true,
-                        progress = if (shouldWaitForEmbeddedTor) torState.bootstrapPercent.coerceAtLeast(5) else 10,
-                        waitingForTor = shouldWaitForEmbeddedTor,
+                        progress = if (shouldWaitForTorOrProxy) torState.bootstrapPercent.coerceAtLeast(5) else 10,
+                        waitingForTor = shouldWaitForTorOrProxy,
                         isTranslated = false,
                     )
                 } else t
@@ -324,7 +357,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             state.copy(tabs = updated, addressBarText = resolvedUrl)
         }
 
-        if (!shouldWaitForEmbeddedTor) {
+        if (!shouldWaitForTorOrProxy) {
             webViewMap[tab.id]?.loadUrl(resolvedUrl)
         }
     }
@@ -334,13 +367,18 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         if (tab.url.isBlank() || tab.url.contains(".onion", ignoreCase = true)) return
         viewModelScope.launch {
             repository.preferences.update { it.copy(routingMode = RoutingMode.DIRECT_UNFILTERED) }
+            val proxyReady = _uiState.value.proxyBoundPort > 0
             _uiState.update { state ->
                 val updated = state.tabs.mapIndexed { idx, t ->
-                    if (idx == state.activeTabIndex) t.copy(waitingForTor = false, isLoading = true, progress = 10) else t
+                    if (idx == state.activeTabIndex) {
+                        t.copy(waitingForTor = !proxyReady, isLoading = true, progress = 10)
+                    } else t
                 }
                 state.copy(tabs = updated)
             }
-            webViewMap[tab.id]?.loadUrl(tab.url)
+            if (proxyReady) {
+                webViewMap[tab.id]?.loadUrl(tab.url)
+            }
         }
     }
 
@@ -362,8 +400,11 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         val torState = repository.torStateFlow.value
         val needsTor = resolved.contains(".onion", ignoreCase = true) ||
             currentSettings.routingMode == RoutingMode.TOR_SOCKS5
-        val waitForTor = resolved.isNotBlank() && currentSettings.useEmbeddedTor && needsTor && !torState.isReady
-        if (waitForTor) {
+        val torReady = _uiState.value.torSocksReachable ||
+            (currentSettings.useEmbeddedTor && torState.isReady)
+        val proxyReady = _uiState.value.proxyBoundPort > 0
+        val waitForTor = resolved.isNotBlank() && (!proxyReady || (needsTor && !torReady))
+        if (waitForTor && currentSettings.useEmbeddedTor && !torState.isReady) {
             repository.embeddedTor.startIfNeeded()
         }
 

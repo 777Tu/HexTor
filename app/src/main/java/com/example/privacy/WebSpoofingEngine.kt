@@ -652,7 +652,13 @@ object WebSpoofingEngine {
         Object.defineProperty(window, 'webkitRTCPeerConnection', { get: () => undefined, configurable: true });
         Object.defineProperty(window, 'mozRTCPeerConnection', { get: () => undefined, configurable: true });
         Object.defineProperty(window, 'RTCDataChannel', { get: () => undefined, configurable: true });
+        Object.defineProperty(window, 'RTCSessionDescription', { get: () => undefined, configurable: true });
+        Object.defineProperty(window, 'RTCIceCandidate', { get: () => undefined, configurable: true });
+        Object.defineProperty(window, 'MediaStreamTrack', { get: () => undefined, configurable: true });
         defineRO(navProto, 'mediaDevices', () => undefined);
+        defineRO(navProto, 'getUserMedia', () => undefined);
+        defineRO(navProto, 'webkitGetUserMedia', () => undefined);
+        defineRO(navProto, 'mozGetUserMedia', () => undefined);
       } catch (_) {
         window.RTCPeerConnection = blockedRtc;
       }

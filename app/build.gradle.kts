@@ -13,7 +13,7 @@ android {
   compileSdk { version = release(36) { minorApiLevel = 1 } }
 
   defaultConfig {
-    applicationId = "com.aistudio.deeponion.v7k9mx"
+    applicationId = "com.bnd.hextor.v7k9mx"
     minSdk = 24
     targetSdk = 36
     versionCode = 1

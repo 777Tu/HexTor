@@ -902,12 +902,8 @@ private fun StartPageContent(
                 }
             }
 
-            // Push Vault Shortcuts cleanly downward to balance the lower half of the terminal screen
-            Spacer(
-                modifier = Modifier
-                    .weight(1f, fill = true)
-                    .heightIn(min = 24.dp),
-            )
+            // Balanced mid-lower spacing so Vault Shortcuts sit cleanly without hugging the bottom
+            Spacer(modifier = Modifier.height(44.dp))
 
             Row(
                 modifier = Modifier

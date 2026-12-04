@@ -9,7 +9,7 @@
 #include <vector>
 
 namespace {
-constexpr const char* LOG_TAG = "DeepOnionNative";
+constexpr const char* LOG_TAG = "HexTorNative";
 
 deeponion::Socks5Relay& relay_instance() {
     static deeponion::Socks5Relay instance;

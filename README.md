@@ -2,8 +2,7 @@
 
 Unfiltered Android `.onion` v3 & clearnet privacy browser built with **Kotlin / Jetpack Compose** and a **C++17 native SOCKS5/HTTP relay** paired with an **embedded Tor 0.4.9 daemon**.
 
-**Package ID:** `com.bnd.hextor.v7k9mx`  
-**Author:** bnd (BigNatureDev)
+
 
 ---
 

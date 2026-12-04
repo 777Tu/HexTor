@@ -2,5 +2,5 @@
   "name": "HexTor",
   "description": "A Kotlin and C++ Tor browser maintained by bnd (BignatureDev), with embedded Tor, privacy tools, a web inspector, and translation.",
   "requestFramePermissions": [],
-  "majorCapabilities": []
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

@@ -1,6 +1,6 @@
 # HexTor
 
-An Android Tor browser built with Kotlin, Jetpack Compose, and a native C++ relay. Maintained by **bnd (BignatureDev)**.
+An Android Tor browser built with Kotlin, Jetpack Compose, and a native C++ relay.
 
 ## Features
 

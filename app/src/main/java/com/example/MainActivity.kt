@@ -1,39 +1,116 @@
 package com.example
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.tooling.preview.Preview
-import com.example.ui.theme.MyApplicationTheme
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
+import com.example.ui.BrowserViewModel
+import com.example.ui.screens.BrowserScreen
+import com.example.ui.screens.CircuitInspectorScreen
+import com.example.ui.screens.SettingsScreen
+import com.example.ui.screens.TabsScreen
+import com.example.ui.screens.VaultScreen
+import com.example.ui.theme.DeepOnionTheme
+
+const val ROUTE_BROWSER = "browser"
+const val ROUTE_TABS = "tabs"
+const val ROUTE_CIRCUIT = "circuit"
+const val ROUTE_VAULT = "vault"
+const val ROUTE_SETTINGS = "settings"
 
 class MainActivity : ComponentActivity() {
-  override fun onCreate(savedInstanceState: Bundle?) {
-    super.onCreate(savedInstanceState)
-    enableEdgeToEdge()
-    setContent {
-      MyApplicationTheme {
-        Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
-          Greeting(name = "Android", modifier = Modifier.padding(innerPadding))
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        val initialUri = intent?.takeIf { it.action == Intent.ACTION_VIEW }?.dataString
+        setContent {
+            DeepOnionTheme(darkTheme = true) {
+                DeepOnionApp(initialUrl = initialUri)
+            }
         }
-      }
     }
-  }
 }
 
 @Composable
-fun Greeting(name: String, modifier: Modifier = Modifier) {
-  Text(text = "Hello $name!", modifier = modifier)
-}
+fun DeepOnionApp(
+    initialUrl: String? = null,
+    viewModel: BrowserViewModel = viewModel(),
+) {
+    val navController = rememberNavController()
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val settings by viewModel.settings.collectAsStateWithLifecycle()
+    val bookmarks by viewModel.bookmarks.collectAsStateWithLifecycle()
+    val history by viewModel.history.collectAsStateWithLifecycle()
 
-@Preview(showBackground = true)
-@Composable
-fun GreetingPreview() {
-  MyApplicationTheme { Greeting("Android") }
+    LaunchedEffect(initialUrl) {
+        if (!initialUrl.isNullOrBlank()) {
+            viewModel.navigateActiveTab(initialUrl)
+        }
+    }
+
+    NavHost(
+        navController = navController,
+        startDestination = ROUTE_BROWSER,
+    ) {
+        composable(ROUTE_BROWSER) {
+            BrowserScreen(
+                uiState = uiState,
+                settings = settings,
+                bookmarks = bookmarks,
+                viewModel = viewModel,
+                onOpenTabs = { navController.navigate(ROUTE_TABS) },
+                onOpenCircuit = { navController.navigate(ROUTE_CIRCUIT) },
+                onOpenVault = { navController.navigate(ROUTE_VAULT) },
+                onOpenSettings = { navController.navigate(ROUTE_SETTINGS) },
+            )
+        }
+        composable(ROUTE_TABS) {
+            TabsScreen(
+                tabs = uiState.tabs,
+                activeTabIndex = uiState.activeTabIndex,
+                onSelectTab = viewModel::selectTab,
+                onCloseTab = viewModel::closeTab,
+                onNewTab = viewModel::addNewBlankTab,
+                onBurnAll = viewModel::burnIdentityAndRotateCircuit,
+                onBack = { navController.popBackStack() },
+            )
+        }
+        composable(ROUTE_CIRCUIT) {
+            CircuitInspectorScreen(
+                uiState = uiState,
+                viewModel = viewModel,
+                onBack = { navController.popBackStack() },
+            )
+        }
+        composable(ROUTE_VAULT) {
+            VaultScreen(
+                bookmarks = bookmarks,
+                history = history,
+                ephemeralGhostMode = settings.ephemeralGhostMode,
+                onOpenUrl = { url -> viewModel.navigateActiveTab(url) },
+                onAddBookmark = viewModel::addManualBookmark,
+                onDeleteBookmark = viewModel::deleteBookmark,
+                onDeleteHistory = viewModel::deleteHistoryItem,
+                onClearHistory = viewModel::clearHistory,
+                onBack = { navController.popBackStack() },
+            )
+        }
+        composable(ROUTE_SETTINGS) {
+            SettingsScreen(
+                settings = settings,
+                uiState = uiState,
+                viewModel = viewModel,
+                onBack = { navController.popBackStack() },
+            )
+        }
+    }
 }

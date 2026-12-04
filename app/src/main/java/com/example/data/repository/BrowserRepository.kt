@@ -1,0 +1,265 @@
+package com.example.data.repository
+
+import android.content.Context
+import android.webkit.CookieManager
+import android.webkit.WebStorage
+import android.webkit.WebView
+import androidx.webkit.ProxyConfig
+import androidx.webkit.ProxyController
+import androidx.webkit.WebViewFeature
+import com.example.data.local.BookmarkEntity
+import com.example.data.local.BrowserDatabase
+import com.example.data.local.HistoryEntity
+import com.example.data.preferences.BrowserPreferences
+import com.example.data.preferences.BrowserSettings
+import com.example.data.preferences.RoutingMode
+import com.example.data.preferences.SearchEngineOption
+import com.example.nativebridge.OnionNativeEngine
+import com.example.nativebridge.RelayTelemetry
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.net.InetSocketAddress
+import java.net.Proxy
+import java.net.URLEncoder
+import java.util.concurrent.Executor
+import java.util.concurrent.TimeUnit
+
+data class RawPageInspection(
+    val url: String,
+    val statusCode: Int,
+    val protocol: String,
+    val headers: String,
+    val sourcePreview: String,
+    val errorMessage: String? = null,
+)
+
+class BrowserRepository(private val context: Context) {
+    private val db = BrowserDatabase.getInstance(context)
+    private val bookmarkDao = db.bookmarkDao()
+    private val historyDao = db.historyDao()
+    val preferences = BrowserPreferences(context)
+
+    val bookmarksFlow: Flow<List<BookmarkEntity>> = bookmarkDao.observeAll()
+    val historyFlow: Flow<List<HistoryEntity>> = historyDao.observeRecent()
+    val settingsFlow: Flow<BrowserSettings> = preferences.settingsFlow
+
+    suspend fun ensureDefaultBookmarks() {
+        if (bookmarkDao.count() == 0) {
+            bookmarkDao.insertAll(
+                listOf(
+                    BookmarkEntity(
+                        title = "DuckDuckGo Search",
+                        url = "https://duckduckgo.com",
+                        isOnion = false,
+                    ),
+                    BookmarkEntity(
+                        title = "DuckDuckGo Onion v3",
+                        url = "https://duckduckgogg42xjoc72x3sjasowoarfbgcmvfimaftt6twagswzczad.onion",
+                        isOnion = true,
+                    ),
+                    BookmarkEntity(
+                        title = "Tor Project",
+                        url = "https://www.torproject.org",
+                        isOnion = false,
+                    ),
+                    BookmarkEntity(
+                        title = "Check Tor Status",
+                        url = "https://check.torproject.org",
+                        isOnion = false,
+                    ),
+                    BookmarkEntity(
+                        title = "Ahmia Onion Index",
+                        url = "https://ahmia.fi",
+                        isOnion = false,
+                    ),
+                    BookmarkEntity(
+                        title = "SearXNG Instances",
+                        url = "https://searx.space",
+                        isOnion = false,
+                    ),
+                )
+            )
+        }
+    }
+
+    suspend fun toggleBookmark(title: String, url: String): Boolean {
+        if (url.isBlank() || url == "about:blank") return false
+        return if (bookmarkDao.exists(url)) {
+            bookmarkDao.deleteByUrl(url)
+            false
+        } else {
+            val isOnion = url.contains(".onion", ignoreCase = true)
+            bookmarkDao.insert(
+                BookmarkEntity(
+                    title = title.ifBlank { url },
+                    url = url,
+                    isOnion = isOnion,
+                )
+            )
+            true
+        }
+    }
+
+    suspend fun addBookmark(title: String, url: String) {
+        val normalized = normalizeInputToUrl(url, SearchEngineOption.DUCKDUCKGO, "https://duckduckgo.com/?q=%s")
+        bookmarkDao.insert(
+            BookmarkEntity(
+                title = title.ifBlank { normalized },
+                url = normalized,
+                isOnion = normalized.contains(".onion", ignoreCase = true),
+            )
+        )
+    }
+
+    suspend fun deleteBookmark(id: Long) = bookmarkDao.deleteById(id)
+
+    suspend fun recordVisit(title: String, url: String, ephemeralMode: Boolean) {
+        if (ephemeralMode) return
+        if (url.isBlank() || url == "about:blank" || url.startsWith("deeponion://")) return
+        historyDao.insert(
+            HistoryEntity(
+                title = title.ifBlank { url },
+                url = url,
+            )
+        )
+    }
+
+    suspend fun deleteHistoryItem(id: Long) = historyDao.deleteById(id)
+
+    suspend fun clearHistory() = historyDao.clearAll()
+
+    fun startOrSyncRelay(settings: BrowserSettings): Int {
+        val useTor = settings.routingMode == RoutingMode.TOR_SOCKS5
+        val port = if (OnionNativeEngine.isRelayRunning()) {
+            OnionNativeEngine.updateUpstream(settings.socksHost, settings.socksPort, useTor)
+            OnionNativeEngine.getTelemetry().localPort
+        } else {
+            OnionNativeEngine.startRelay(0, settings.socksHost, settings.socksPort, useTor)
+        }
+        applyWebViewProxy(port)
+        return port
+    }
+
+    fun applyWebViewProxy(localPort: Int) {
+        if (localPort <= 0) return
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
+            val proxyConfig = ProxyConfig.Builder()
+                .addProxyRule("127.0.0.1:$localPort")
+                .addDirect()
+                .build()
+            ProxyController.getInstance().setProxyOverride(
+                proxyConfig,
+                Executor { it.run() },
+                {},
+            )
+        }
+    }
+
+    fun getTelemetry(): RelayTelemetry = OnionNativeEngine.getTelemetry()
+
+    fun checkSocksDaemonReachable(host: String, port: Int): Boolean =
+        OnionNativeEngine.isPortReachable(host, port)
+
+    suspend fun burnIdentity(webViewProvider: () -> WebView?): String = withContext(Dispatchers.Main) {
+        CookieManager.getInstance().removeAllCookies(null)
+        CookieManager.getInstance().flush()
+        WebStorage.getInstance().deleteAllData()
+        webViewProvider()?.apply {
+            clearCache(true)
+            clearHistory()
+            clearFormData()
+        }
+        withContext(Dispatchers.IO) {
+            OnionNativeEngine.rotateIdentity()
+        }
+    }
+
+    suspend fun inspectRawUrl(url: String, localRelayPort: Int): RawPageInspection = withContext(Dispatchers.IO) {
+        try {
+            val builder = OkHttpClient.Builder()
+                .connectTimeout(15, TimeUnit.SECONDS)
+                .readTimeout(20, TimeUnit.SECONDS)
+                .followRedirects(true)
+            if (localRelayPort > 0) {
+                builder.proxy(Proxy(Proxy.Type.HTTP, InetSocketAddress("127.0.0.1", localRelayPort)))
+            }
+            val client = builder.build()
+            val req = Request.Builder()
+                .url(url)
+                .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; rv:128.0) Gecko/20100101 Firefox/128.0")
+                .build()
+            client.newCall(req).execute().use { resp ->
+                val hdrs = buildString {
+                    appendLine("${resp.protocol} ${resp.code} ${resp.message}")
+                    for (i in 0 until resp.headers.size) {
+                        appendLine("${resp.headers.name(i)}: ${resp.headers.value(i)}")
+                    }
+                }
+                val body = resp.body?.string().orEmpty().take(24_000)
+                RawPageInspection(
+                    url = resp.request.url.toString(),
+                    statusCode = resp.code,
+                    protocol = resp.protocol.toString(),
+                    headers = hdrs,
+                    sourcePreview = body,
+                )
+            }
+        } catch (e: Exception) {
+            RawPageInspection(
+                url = url,
+                statusCode = 0,
+                protocol = "TCP",
+                headers = "",
+                sourcePreview = "",
+                errorMessage = e.localizedMessage ?: "Inspection failed",
+            )
+        }
+    }
+
+    /**
+     * Zero-filter URL resolver: never blocks .onion, http://, IPv4/IPv6, localhost, or custom ports.
+     */
+    fun normalizeInputToUrl(
+        rawInput: String,
+        searchEngine: SearchEngineOption,
+        customSearchTemplate: String,
+    ): String {
+        val trimmed = rawInput.trim()
+        if (trimmed.isEmpty()) return ""
+        if (trimmed.startsWith("http://", ignoreCase = true) ||
+            trimmed.startsWith("https://", ignoreCase = true) ||
+            trimmed.startsWith("about:", ignoreCase = true)
+        ) {
+            return trimmed
+        }
+        // Check if input looks like a domain, .onion address, IPv4, or host:port
+        val looksLikeHost = !trimmed.contains(' ') && (
+            trimmed.contains(".onion", ignoreCase = true) ||
+                trimmed.contains('.') ||
+                trimmed.startsWith("localhost", ignoreCase = true) ||
+                trimmed.contains(':')
+            )
+        if (looksLikeHost) {
+            val scheme = if (trimmed.contains(".onion", ignoreCase = true) ||
+                trimmed.startsWith("localhost", ignoreCase = true) ||
+                Regex("^\\d+\\.\\d+\\.\\d+\\.\\d+(:\\d+)?(/.*)?$").matches(trimmed)
+            ) {
+                "http://"
+            } else {
+                "https://"
+            }
+            return "$scheme$trimmed"
+        }
+
+        val template = if (searchEngine == SearchEngineOption.CUSTOM) {
+            customSearchTemplate.ifBlank { SearchEngineOption.DUCKDUCKGO.templateUrl }
+        } else {
+            searchEngine.templateUrl
+        }
+        val encoded = URLEncoder.encode(trimmed, "UTF-8")
+        return if (template.contains("%s")) template.replace("%s", encoded) else "$template$encoded"
+    }
+}

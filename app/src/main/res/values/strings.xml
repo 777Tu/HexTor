@@ -1,3 +1,18 @@
 <resources>
     <string name="app_name">DeepOnion</string>
+    <string name="tagline_unfiltered">Unfiltered Deep Onion Browser</string>
+    <string name="url_hint">Enter .onion v3, IP, or clearnet URL</string>
+    <string name="action_new_identity">New Identity</string>
+    <string name="action_new_tab">New Tab</string>
+    <string name="action_inspect">Deep Inspector</string>
+    <string name="action_settings">Relay &amp; Privacy</string>
+    <string name="action_vault">Bookmarks &amp; History</string>
+    <string name="cd_back">Navigate back</string>
+    <string name="cd_forward">Navigate forward</string>
+    <string name="cd_home">Open start page</string>
+    <string name="cd_tabs">Switch tabs</string>
+    <string name="cd_burn">Burn identity and rotate circuit</string>
+    <string name="cd_menu">Open browser menu</string>
+    <string name="cd_bookmark">Toggle bookmark</string>
+    <string name="cd_reload">Reload or stop page</string>
 </resources>

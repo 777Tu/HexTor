@@ -1,6 +1,6 @@
 {
   "name": "HexTor",
-  "description": "Unfiltered C++17 and Kotlin Tor browser by bnd with embedded Tor 0.4.9, anti-fingerprint spoofing studio, footprint leak audit, Chrome-style web inspector, and live translation.",
+  "description": "A Kotlin and C++ Tor browser maintained by bnd (BignatureDev), with embedded Tor, privacy tools, a web inspector, and translation.",
   "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+  "majorCapabilities": []
 }

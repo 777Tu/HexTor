@@ -17,6 +17,7 @@ local.properties
 .env
 debug.keystore
 my-upload-key.jks
+hextort-release.jks
 *.jks
 dist/
 public/*

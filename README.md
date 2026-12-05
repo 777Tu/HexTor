@@ -11,7 +11,7 @@ Unfiltered Android Tor browser powered by an embedded Tor daemon, a native C++17
     <td align="center"><b>Spoofing Studio</b></td>
   </tr>
   <tr>
-    <td><img src="public/assets/aistudio/Screenshot_20261205-144014_e78eeae2.jpg" alt="HexTor Home Screen" width="250"/></td>
+    <td><img src="public/assets/Screenshot_20261205-144014_e78eeae2.jpg" alt="HexTor Home Screen" width="250"/></td>
     <td><img src="public/assets/Screenshot_20261205-144147_96eed8ce.jpg" alt="Website Footprint Audit" width="250"/></td>
     <td><img src="public/assets/Screenshot_20261205-144125_a31ee27d.jpg" alt="Spoofing Studio Device Presets" width="250"/></td>
   </tr>

@@ -18,12 +18,13 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -35,6 +36,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -83,6 +85,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -752,35 +755,28 @@ private fun StartPageContent(
     }
     val bookmarkRows = remember(bookmarks) { bookmarks.chunked(2) }
 
-    BoxWithConstraints(
+    Box(
         modifier = Modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter,
     ) {
-        val viewportHeight = maxHeight
         Column(
             modifier = Modifier
-                .widthIn(max = 760.dp)
+                .widthIn(max = 720.dp)
                 .fillMaxWidth()
-                .heightIn(min = viewportHeight)
                 .verticalScroll(rememberScrollState())
-                .padding(14.dp),
+                .padding(horizontal = 16.dp, vertical = 18.dp),
         ) {
-            // Sharp Matte Terminal Identity Card (zero harsh white glare)
-            Card(
-                shape = RoundedCornerShape(6.dp),
-                colors = CardDefaults.cardColors(containerColor = Color(0xFF0A1016)),
-                border = BorderStroke(1.dp, Color(0xFF1F352E)),
+            // Crisp Browser Masthead (status + segmented controls, zero badge clipping)
+            Column(
                 modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
+                    Column {
                         Text(
                             text = buildAnnotatedString {
                                 withStyle(SpanStyle(color = TerminalEmerald, fontWeight = FontWeight.Bold)) {
@@ -789,72 +785,110 @@ private fun StartPageContent(
                                 withStyle(SpanStyle(color = Color(0xFF566376))) {
                                     append(" // ")
                                 }
-                                withStyle(SpanStyle(color = DeepCyan, fontWeight = FontWeight.SemiBold)) {
-                                    append("No Filter")
+                                withStyle(SpanStyle(color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Medium)) {
+                                    append("NO FILTER")
                                 }
                             },
                             style = MaterialTheme.typography.titleLarge,
                         )
-                        Surface(
-                            shape = RoundedCornerShape(4.dp),
-                            color = torColor.copy(alpha = 0.14f),
-                            border = BorderStroke(1.dp, torColor.copy(alpha = 0.5f)),
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(4.dp))
-                                .clickable { onOpenCircuit() }
-                                .testTag("hero_tor_status_pill"),
+                        Text(
+                            text = "TZ ${resolvedSpoof.timezoneId} · ${resolvedSpoof.screenWidth}×${resolvedSpoof.screenHeight} · Strict Onion Proxy",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(4.dp),
+                        color = torColor.copy(alpha = 0.12f),
+                        border = BorderStroke(1.dp, torColor.copy(alpha = 0.45f)),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(4.dp))
+                            .clickable { onOpenCircuit() }
+                            .testTag("hero_tor_status_pill"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(torColor),
+                            )
                             Text(
                                 text = torText,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = torColor,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                fontWeight = FontWeight.SemiBold,
                             )
                         }
                     }
+                }
 
+                // Segmented telemetry & quick-control bar
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(IntrinsicSize.Min),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        TerminalTag(
-                            text = if (telemetry.isNativeCpp) "C++17 :${telemetry.localPort}" else "RELAY :${telemetry.localPort}",
-                            color = DeepCyan,
+                        TelemetryCell(
+                            label = if (telemetry.isNativeCpp) "RELAY C++17" else "RELAY",
+                            value = ":${telemetry.localPort}",
+                            accent = DeepCyan,
                             onClick = onOpenCircuit,
+                            modifier = Modifier.weight(0.95f),
                         )
-                        TerminalTag(
-                            text = if (settings.spoofConfig.enabled) "SPOOF: ${resolvedSpoof.deviceLabel.uppercase()}" else "SPOOF: OFF",
-                            color = if (settings.spoofConfig.enabled) TerminalEmerald else BurnCrimson,
+                        VerticalDivider(
+                            modifier = Modifier.fillMaxHeight(),
+                            color = MaterialTheme.colorScheme.outline,
+                        )
+                        TelemetryCell(
+                            label = if (settings.spoofConfig.enabled) "MASK ACTIVE" else "MASK",
+                            value = if (settings.spoofConfig.enabled) resolvedSpoof.deviceLabel else "OFF",
+                            accent = if (settings.spoofConfig.enabled) TerminalEmerald else BurnCrimson,
                             onClick = onOpenSpoofing,
+                            modifier = Modifier.weight(1.45f),
                         )
-                        TerminalTag(
-                            text = "AUDIT",
-                            color = if (settings.spoofConfig.enabled) TerminalEmerald else AmberAlert,
+                        VerticalDivider(
+                            modifier = Modifier.fillMaxHeight(),
+                            color = MaterialTheme.colorScheme.outline,
+                        )
+                        TelemetryCell(
+                            label = "PRIVACY",
+                            value = "AUDIT",
+                            accent = if (settings.spoofConfig.enabled) TerminalEmerald else AmberAlert,
                             onClick = onOpenFootprint,
+                            modifier = Modifier.weight(0.8f),
                         )
                     }
-
-                    Text(
-                        text = "Unfiltered .onion v3 & clearnet routing • TZ ${resolvedSpoof.timezoneId} • ${resolvedSpoof.screenWidth}x${resolvedSpoof.screenHeight}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
                 }
             }
 
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(18.dp))
 
-            // Sharp Command / URL Bar
+            // Primary Home Command / Search Bar
             Surface(
                 shape = RoundedCornerShape(6.dp),
                 color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                border = BorderStroke(1.dp, TerminalEmerald.copy(alpha = 0.4f)),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                        .padding(start = 12.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
@@ -866,7 +900,7 @@ private fun StartPageContent(
                     Box(modifier = Modifier.weight(1f)) {
                         if (quickQuery.isEmpty()) {
                             Text(
-                                text = "Search via ${settings.searchEngine.label} or paste .onion",
+                                text = "Search ${settings.searchEngine.label} or paste .onion",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -892,18 +926,17 @@ private fun StartPageContent(
                     Button(
                         onClick = { onNavigate(quickQuery) },
                         shape = RoundedCornerShape(5.dp),
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
                             .testTag("start_go_button"),
                     ) {
-                        Text("GO")
+                        Text("GO", fontWeight = FontWeight.Bold)
                     }
                 }
             }
 
-            // Balanced mid-lower spacing so Vault Shortcuts sit cleanly without hugging the bottom
-            Spacer(modifier = Modifier.height(44.dp))
+            Spacer(modifier = Modifier.height(26.dp))
 
             Row(
                 modifier = Modifier
@@ -919,9 +952,10 @@ private fun StartPageContent(
                 )
                 TextButton(
                     onClick = onOpenVault,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                     modifier = Modifier.testTag("open_vault_button"),
                 ) {
-                    Text("Vault & Temp Mail", color = TerminalEmerald)
+                    Text("Vault & Temp Mail →", color = TerminalEmerald)
                 }
             }
 
@@ -952,24 +986,65 @@ private fun StartPageContent(
 }
 
 @Composable
+private fun TelemetryCell(
+    label: String,
+    value: String,
+    accent: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.labelMedium,
+            color = accent,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
 private fun BookmarkShortcutCard(
     bookmark: BookmarkEntity,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val cleanHost = remember(bookmark.url) {
+        bookmark.url.removePrefix("https://").removePrefix("http://").substringBefore("/")
+    }
     Card(
         shape = RoundedCornerShape(6.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(
             1.dp,
-            if (bookmark.isOnion) TerminalEmerald.copy(alpha = 0.4f) else MaterialTheme.colorScheme.outline,
+            if (bookmark.isOnion) TerminalEmerald.copy(alpha = 0.35f) else MaterialTheme.colorScheme.outline,
         ),
         modifier = modifier
+            .heightIn(min = 84.dp)
             .clip(RoundedCornerShape(6.dp))
             .clickable(onClick = onClick)
             .testTag("bookmark_card_${bookmark.id}"),
     ) {
-        Column(modifier = Modifier.padding(12.dp)) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -981,56 +1056,29 @@ private fun BookmarkShortcutCard(
                     tint = if (bookmark.isOnion) TerminalEmerald else DeepCyan,
                     modifier = Modifier.size(16.dp),
                 )
-                if (bookmark.isOnion) {
-                    Text(
-                        text = ".ONION",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = TerminalEmerald,
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
+                Text(
+                    text = if (bookmark.isOnion) ".ONION" else "WEB",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (bookmark.isOnion) TerminalEmerald else MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = FontWeight.Bold,
+                )
             }
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = bookmark.title,
-                style = MaterialTheme.typography.titleMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = bookmark.url.removePrefix("https://").removePrefix("http://"),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = bookmark.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = cleanHost,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
-    }
-}
-
-@Composable
-private fun TerminalTag(
-    text: String,
-    color: Color,
-    onClick: () -> Unit,
-) {
-    Surface(
-        shape = RoundedCornerShape(4.dp),
-        color = color.copy(alpha = 0.1f),
-        border = BorderStroke(1.dp, color.copy(alpha = 0.35f)),
-        modifier = Modifier
-            .clip(RoundedCornerShape(4.dp))
-            .clickable(onClick = onClick),
-    ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.labelSmall,
-            color = color,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
-        )
     }
 }
 
@@ -1144,17 +1192,18 @@ private fun BrowserBottomBar(
 ) {
     Surface(
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .height(52.dp)
-                .padding(horizontal = 2.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .height(52.dp)
+                    .padding(horizontal = 2.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
             IconButton(
                 onClick = onBack,
                 enabled = canGoBack,
@@ -1251,6 +1300,7 @@ private fun BrowserBottomBar(
                     tint = MaterialTheme.colorScheme.onSurface,
                 )
             }
+        }
         }
     }
 }

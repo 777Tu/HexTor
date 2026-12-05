@@ -14,6 +14,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.example.ui.BrowserViewModel
+import com.example.ui.screens.AiModelsScreen
 import com.example.ui.screens.BrowserScreen
 import com.example.ui.screens.CircuitInspectorScreen
 import com.example.ui.screens.SettingsScreen
@@ -30,6 +31,7 @@ const val ROUTE_VAULT = "vault"
 const val ROUTE_SETTINGS = "settings"
 const val ROUTE_FOOTPRINT = "footprint"
 const val ROUTE_SPOOFING = "spoofing"
+const val ROUTE_AI_MODELS = "ai_models"
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -77,6 +79,7 @@ fun DeepOnionApp(
                 onOpenFootprint = { navController.navigate(ROUTE_FOOTPRINT) },
                 onOpenSpoofing = { navController.navigate(ROUTE_SPOOFING) },
                 onOpenSettings = { navController.navigate(ROUTE_SETTINGS) },
+                onOpenAiModels = { navController.navigate(ROUTE_AI_MODELS) },
             )
         }
         composable(ROUTE_TABS) {
@@ -145,6 +148,14 @@ fun DeepOnionApp(
                 viewModel = viewModel,
                 onOpenFootprint = { navController.navigate(ROUTE_FOOTPRINT) },
                 onOpenSpoofing = { navController.navigate(ROUTE_SPOOFING) },
+                onOpenAiModels = { navController.navigate(ROUTE_AI_MODELS) },
+                onBack = { navController.popBackStack() },
+            )
+        }
+        composable(ROUTE_AI_MODELS) {
+            AiModelsScreen(
+                settings = settings,
+                viewModel = viewModel,
                 onBack = { navController.popBackStack() },
             )
         }

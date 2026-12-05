@@ -18,6 +18,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Tune
@@ -38,6 +40,7 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -70,6 +73,7 @@ fun SettingsScreen(
     viewModel: BrowserViewModel,
     onOpenFootprint: () -> Unit,
     onOpenSpoofing: () -> Unit,
+    onOpenAiModels: () -> Unit,
     onBack: () -> Unit,
 ) {
     BackHandler(onBack = onBack)
@@ -245,13 +249,19 @@ fun SettingsScreen(
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         Text("Search Engine", style = MaterialTheme.typography.titleLarge)
-                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = "Select default Omnibox engine or tap Open to browse an .onion index directly.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(Modifier.height(8.dp))
                         SearchEngineOption.entries.forEach { option ->
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable { viewModel.setSearchEngine(option) }
-                                    .padding(vertical = 6.dp),
+                                    .padding(vertical = 4.dp)
+                                    .testTag("search_engine_${option.name}"),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 RadioButton(
@@ -259,7 +269,22 @@ fun SettingsScreen(
                                     onClick = { viewModel.setSearchEngine(option) },
                                 )
                                 Spacer(Modifier.width(8.dp))
-                                Text(option.label, style = MaterialTheme.typography.bodyLarge)
+                                Text(
+                                    text = option.label,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                if (option != SearchEngineOption.CUSTOM) {
+                                    TextButton(
+                                        onClick = {
+                                            viewModel.navigateActiveTab(option.homeUrl)
+                                            onBack()
+                                        },
+                                        modifier = Modifier.testTag("search_engine_open_${option.name}"),
+                                    ) {
+                                        Text("Open", color = DeepCyan)
+                                    }
+                                }
                             }
                         }
                         if (settings.searchEngine == SearchEngineOption.CUSTOM) {
@@ -274,6 +299,53 @@ fun SettingsScreen(
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth(),
                             )
+                        }
+                    }
+                }
+            }
+
+            item {
+                val aiConfig = settings.aiConfig
+                val activeModel = aiConfig.activeModel
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Filled.Psychology, contentDescription = null, tint = CyberEmeraldBright)
+                            Spacer(Modifier.width(8.dp))
+                            Text("AI Site Intel & Models", style = MaterialTheme.typography.titleLarge)
+                        }
+                        Text(
+                            text = if (activeModel != null) {
+                                "Active Model: ${activeModel.title} (${activeModel.modelId}) • ${aiConfig.models.size} saved"
+                            } else {
+                                "No API keys configured yet. Add your Gemini, OpenAI, Groq, OpenRouter, DeepSeek, or Claude key locally."
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        SettingSwitchRow(
+                            title = "Floating AI Button on Websites",
+                            subtitle = "Displays quick AI Intel overlay button on loaded pages",
+                            checked = aiConfig.floatingAiButtonEnabled,
+                            onCheckedChange = viewModel::setFloatingAiButtonEnabled,
+                            tag = "settings_switch_ai_floating",
+                        )
+                        Button(
+                            onClick = onOpenAiModels,
+                            shape = RoundedCornerShape(6.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("settings_open_ai_models_button"),
+                        ) {
+                            Icon(Icons.Filled.Key, contentDescription = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Manage AI Models & API Keys")
                         }
                     }
                 }

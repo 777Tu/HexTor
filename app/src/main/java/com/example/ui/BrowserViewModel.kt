@@ -5,6 +5,11 @@ import android.webkit.SslErrorHandler
 import android.webkit.WebView
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.ai.AiChatMessage
+import com.example.ai.AiModelProfile
+import com.example.ai.MultiModelAiClient
+import com.example.ai.SiteContentExtractor
+import com.example.ai.SiteContextBundle
 import com.example.data.ai.LocalDiagnosticAiRepository
 import com.example.data.ai.OnionAiRepository
 import com.example.data.ai.OnionAnalysisResult
@@ -31,6 +36,8 @@ import com.example.translate.TranslationRepository
 import com.example.translate.TranslationResult
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -42,6 +49,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import java.util.UUID
 import kotlin.coroutines.resume
@@ -113,6 +121,14 @@ data class BrowserUiState(
     // Temp Email in Vault
     val tempEmailSession: TempEmailSession? = null,
     val isGeneratingTempEmail: Boolean = false,
+    // Multi-model BYOK Site Intel & Chat
+    val aiSiteIntelVisible: Boolean = false,
+    val aiSiteContext: SiteContextBundle? = null,
+    val aiSiteMessages: List<AiChatMessage> = emptyList(),
+    val aiSiteChatInput: String = "",
+    val isFetchingSiteContext: Boolean = false,
+    val isAiChatResponding: Boolean = false,
+    val aiSiteContextNote: String? = null,
 ) {
     val activeTab: BrowserTab
         get() = tabs.getOrElse(activeTabIndex) { tabs.first() }
@@ -922,6 +938,243 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     fun setCustomSearchUrl(template: String) {
         viewModelScope.launch { repository.preferences.update { it.copy(customSearchUrl = template) } }
+    }
+
+    // --- Multi-model BYOK AI Config ---
+    fun saveAiModelProfile(profile: AiModelProfile) {
+        viewModelScope.launch {
+            repository.preferences.update { current ->
+                val list = current.aiConfig.models.toMutableList()
+                val idx = list.indexOfFirst { it.id == profile.id }
+                if (idx >= 0) list[idx] = profile else list.add(profile)
+                current.copy(
+                    aiConfig = current.aiConfig.copy(
+                        models = list,
+                        activeModelId = profile.id,
+                    ),
+                )
+            }
+            showBanner("Saved AI model: ${profile.title}")
+        }
+    }
+
+    fun deleteAiModelProfile(id: String) {
+        viewModelScope.launch {
+            repository.preferences.update { current ->
+                val remaining = current.aiConfig.models.filterNot { it.id == id }
+                val nextActive = if (current.aiConfig.activeModelId == id) {
+                    remaining.firstOrNull()?.id
+                } else {
+                    current.aiConfig.activeModelId
+                }
+                current.copy(
+                    aiConfig = current.aiConfig.copy(
+                        models = remaining,
+                        activeModelId = nextActive,
+                    ),
+                )
+            }
+            showBanner("Removed AI model")
+        }
+    }
+
+    fun selectActiveAiModel(id: String) {
+        viewModelScope.launch {
+            repository.preferences.update { current ->
+                current.copy(aiConfig = current.aiConfig.copy(activeModelId = id))
+            }
+        }
+    }
+
+    fun setRouteAiThroughTor(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.preferences.update { current ->
+                current.copy(aiConfig = current.aiConfig.copy(routeAiThroughTor = enabled))
+            }
+        }
+    }
+
+    fun setFloatingAiButtonEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.preferences.update { current ->
+                current.copy(aiConfig = current.aiConfig.copy(floatingAiButtonEnabled = enabled))
+            }
+        }
+    }
+
+    // --- AI Site Intelligence & Chat ---
+    fun openAiSiteIntel() {
+        val tab = _uiState.value.activeTab
+        if (tab.url.isBlank()) {
+            showBanner("Open a website or .onion link first to analyze it with AI")
+            return
+        }
+        val currentContextUrl = _uiState.value.aiSiteContext?.snapshot?.url
+        val sameSiteLoaded = currentContextUrl != null &&
+            currentContextUrl == tab.url &&
+            _uiState.value.aiSiteMessages.isNotEmpty()
+        _uiState.update { it.copy(aiSiteIntelVisible = true) }
+        if (!sameSiteLoaded && !_uiState.value.isFetchingSiteContext) {
+            fetchAndAnalyzeActiveSite(clearMessages = true)
+        }
+    }
+
+    fun closeAiSiteIntel() {
+        _uiState.update { it.copy(aiSiteIntelVisible = false) }
+    }
+
+    fun reanalyzeActiveSite() {
+        if (_uiState.value.activeTab.url.isBlank()) return
+        fetchAndAnalyzeActiveSite(clearMessages = true)
+    }
+
+    fun analyzeLoadedSiteWithActiveModel() {
+        val context = _uiState.value.aiSiteContext
+        if (context == null) {
+            reanalyzeActiveSite()
+            return
+        }
+        val activeModel = settings.value.aiConfig.activeModel ?: run {
+            showBanner("Add an AI model & API key first")
+            return
+        }
+        if (_uiState.value.isAiChatResponding) return
+        val initialQuestion = "Analyze this website: explain what it is about, its operating plan/strategy, and assess scam, phishing, or safety risks based on the main page and linked sub-pages."
+        val history = listOf(AiChatMessage(role = "user", text = initialQuestion))
+        _uiState.update { it.copy(aiSiteMessages = history) }
+        dispatchAiChat(activeModel, context, history)
+    }
+
+    fun onAiSiteChatInputChange(text: String) {
+        _uiState.update { it.copy(aiSiteChatInput = text) }
+    }
+
+    fun sendAiSiteChatMessage() {
+        val prompt = _uiState.value.aiSiteChatInput.trim()
+        if (prompt.isBlank() || _uiState.value.isAiChatResponding || _uiState.value.isFetchingSiteContext) return
+        val context = _uiState.value.aiSiteContext ?: return
+        val activeModel = settings.value.aiConfig.activeModel ?: run {
+            showBanner("Add an AI model & API key first")
+            return
+        }
+        val updatedHistory = _uiState.value.aiSiteMessages + AiChatMessage(role = "user", text = prompt)
+        _uiState.update {
+            it.copy(
+                aiSiteChatInput = "",
+                aiSiteMessages = updatedHistory,
+            )
+        }
+        dispatchAiChat(activeModel, context, updatedHistory)
+    }
+
+    private fun fetchAndAnalyzeActiveSite(clearMessages: Boolean) {
+        val tab = _uiState.value.activeTab
+        val wv = webViewMap[tab.id]
+        val relayPort = _uiState.value.telemetry.localPort
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isFetchingSiteContext = true,
+                    aiSiteContextNote = "Reading page & linked sub-pages via Tor...",
+                    aiSiteMessages = if (clearMessages) emptyList() else it.aiSiteMessages,
+                )
+            }
+            val rawEval = if (wv != null) {
+                withTimeoutOrNull(4500L) {
+                    suspendCancellableCoroutine { cont ->
+                        wv.evaluateJavascript(SiteContentExtractor.buildExtractSnapshotScript()) { res ->
+                            if (cont.isActive) cont.resume(res ?: "{}")
+                        }
+                    }
+                } ?: "{}"
+            } else {
+                "{}"
+            }
+
+            val snapshot = SiteContentExtractor.parseSnapshot(
+                rawEvalResult = rawEval,
+                fallbackUrl = tab.url,
+                maxSubLinks = 4,
+            )
+
+            val (subLinks, headersPreview) = coroutineScope {
+                val subDeferred = async {
+                    SiteContentExtractor.fetchSubLinksOverRelay(
+                        urls = snapshot.prioritizedSubLinks,
+                        localRelayPort = relayPort,
+                    )
+                }
+                val headersDeferred = async {
+                    withTimeoutOrNull(7000L) {
+                        repository.inspectRawUrl(tab.url, relayPort).headers
+                    }.orEmpty()
+                }
+                subDeferred.await() to headersDeferred.await()
+            }
+
+            val bundle = SiteContextBundle(
+                snapshot = snapshot,
+                headersPreview = headersPreview,
+                subLinks = subLinks,
+            )
+            val okSubCount = subLinks.count { it.error == null }
+            val note = if (subLinks.isEmpty()) {
+                "Parent page context extracted (no outbound links found)"
+            } else {
+                "Parent + $okSubCount/${subLinks.size} linked sub-pages fetched"
+            }
+
+            _uiState.update {
+                it.copy(
+                    aiSiteContext = bundle,
+                    isFetchingSiteContext = false,
+                    aiSiteContextNote = note,
+                )
+            }
+
+            val activeModel = settings.value.aiConfig.activeModel
+            if (activeModel != null && _uiState.value.aiSiteMessages.isEmpty()) {
+                val initialQuestion = "Analyze this website: explain what it is about, its operating plan/strategy, and assess scam, phishing, or safety risks based on the main page and linked sub-pages."
+                val history = listOf(AiChatMessage(role = "user", text = initialQuestion))
+                _uiState.update { it.copy(aiSiteMessages = history) }
+                dispatchAiChat(activeModel, bundle, history)
+            }
+        }
+    }
+
+    private fun dispatchAiChat(
+        model: AiModelProfile,
+        context: SiteContextBundle,
+        history: List<AiChatMessage>,
+    ) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isAiChatResponding = true) }
+            val aiConfig = settings.value.aiConfig
+            val systemPrompt = MultiModelAiClient.buildSystemPrompt(context)
+            val result = MultiModelAiClient.sendChat(
+                model = model,
+                systemPrompt = systemPrompt,
+                history = history,
+                routeViaTor = aiConfig.routeAiThroughTor,
+                localRelayPort = _uiState.value.telemetry.localPort,
+            )
+            val replyMsg = result.fold(
+                onSuccess = { text -> AiChatMessage(role = "assistant", text = text) },
+                onFailure = { err ->
+                    AiChatMessage(
+                        role = "assistant",
+                        text = "Request failed (${model.title}): ${err.localizedMessage ?: "Unknown network or API error"}",
+                        isError = true,
+                    )
+                },
+            )
+            _uiState.update {
+                it.copy(
+                    isAiChatResponding = false,
+                    aiSiteMessages = it.aiSiteMessages + replyMsg,
+                )
+            }
+        }
     }
 
     override fun onCleared() {

@@ -23,6 +23,7 @@ import com.example.tor.EmbeddedTorState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -53,47 +54,18 @@ class BrowserRepository(private val context: Context) {
     val torStateFlow: StateFlow<EmbeddedTorState> = embeddedTor.state
 
     suspend fun ensureDefaultBookmarks() {
-        val requiredBookmarks = listOf(
-            BookmarkEntity(
-                title = "Toracle Onion Search",
-                url = "http://toraclexbx3ue32up7wnwkkiqrn3mndh2wvljjej5trspwxv24zzxyid.onion/",
-                isOnion = true,
-            ),
-            BookmarkEntity(
-                title = "DuckDuckGo Onion v3",
-                url = "https://duckduckgogg42xjoc72x3sjasowoarfbgcmvfimaftt6twagswzczad.onion",
-                isOnion = true,
-            ),
-            BookmarkEntity(
-                title = "Temp Gmail (Emailnator)",
-                url = "https://www.emailnator.com/",
-                isOnion = false,
-            ),
-            BookmarkEntity(
-                title = "Check Tor Status",
-                url = "https://check.torproject.org",
-                isOnion = false,
-            ),
-            BookmarkEntity(
-                title = "Ahmia Onion Index",
-                url = "https://ahmia.fi",
-                isOnion = false,
-            ),
-            BookmarkEntity(
-                title = "DuckDuckGo Search",
-                url = "https://duckduckgo.com",
-                isOnion = false,
-            ),
-        )
-        if (bookmarkDao.count() == 0) {
-            bookmarkDao.insertAll(requiredBookmarks)
-        } else {
-            // Ensure newly added essential dark-web search & temp-mail shortcuts exist on upgrades
-            requiredBookmarks.take(3).forEach { essential ->
-                if (!bookmarkDao.exists(essential.url)) {
-                    bookmarkDao.insert(essential)
-                }
+        val currentSettings = preferences.settingsFlow.firstOrNull()
+        if (currentSettings?.searchShortcutsCleaned != true) {
+            val legacySearchEngineUrls = listOf(
+                "http://toraclexbx3ue32up7wnwkkiqrn3mndh2wvljjej5trspwxv24zzxyid.onion/",
+                "https://duckduckgogg42xjoc72x3sjasowoarfbgcmvfimaftt6twagswzczad.onion",
+                "https://ahmia.fi",
+                "https://duckduckgo.com",
+            )
+            legacySearchEngineUrls.forEach { legacyUrl ->
+                bookmarkDao.deleteByUrl(legacyUrl)
             }
+            preferences.update { it.copy(searchShortcutsCleaned = true) }
         }
     }
 

@@ -53,10 +53,12 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.FindInPage
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Hub
+import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Remove
@@ -140,6 +142,7 @@ fun BrowserScreen(
     onOpenFootprint: () -> Unit,
     onOpenSpoofing: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenAiModels: () -> Unit,
 ) {
     val activeTab = uiState.activeTab
     val focusManager = LocalFocusManager.current
@@ -206,6 +209,7 @@ fun BrowserScreen(
                     onOpenFootprint = onOpenFootprint,
                     onOpenSpoofing = onOpenSpoofing,
                     onOpenSettings = onOpenSettings,
+                    onOpenAiModels = onOpenAiModels,
                     viewModel = viewModel,
                 )
 
@@ -269,6 +273,44 @@ fun BrowserScreen(
                 onOpenFootprint = onOpenFootprint,
                 onOpenSpoofing = onOpenSpoofing,
             )
+
+            if (activeTab.url.isNotBlank() &&
+                !activeTab.waitingForTor &&
+                settings.aiConfig.floatingAiButtonEnabled
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+                    border = BorderStroke(1.dp, TerminalEmerald.copy(alpha = 0.65f)),
+                    shadowElevation = 6.dp,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = 14.dp, bottom = 14.dp)
+                        .minimumInteractiveComponentSize()
+                        .clip(RoundedCornerShape(20.dp))
+                        .clickable { viewModel.openAiSiteIntel() }
+                        .testTag("floating_ai_intel_button"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Psychology,
+                            contentDescription = "Analyze site with AI",
+                            tint = TerminalEmerald,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = "AI Intel",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
+            }
         }
     }
 
@@ -284,6 +326,21 @@ fun BrowserScreen(
             onTranslateCustom = viewModel::translateCustomText,
             onShowBanner = viewModel::showBanner,
             onDismiss = { viewModel.setTranslateDialogVisible(false) },
+        )
+    }
+
+    if (uiState.aiSiteIntelVisible) {
+        AiSiteIntelDialog(
+            uiState = uiState,
+            settings = settings,
+            onSelectModel = viewModel::selectActiveAiModel,
+            onOpenModelManager = onOpenAiModels,
+            onReanalyze = viewModel::reanalyzeActiveSite,
+            onAnalyzeLoadedNow = viewModel::analyzeLoadedSiteWithActiveModel,
+            onChatInputChange = viewModel::onAiSiteChatInputChange,
+            onSendChat = viewModel::sendAiSiteChatMessage,
+            onCopyMessage = { viewModel.showBanner("Copied AI analysis") },
+            onDismiss = viewModel::closeAiSiteIntel,
         )
     }
 
@@ -315,6 +372,7 @@ private fun OmniboxBar(
     onOpenFootprint: () -> Unit,
     onOpenSpoofing: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenAiModels: () -> Unit,
     viewModel: BrowserViewModel,
 ) {
     val activeUrl = activeTab.url
@@ -512,6 +570,14 @@ private fun OmniboxBar(
                     onMenuExpandedChange(false)
                     onOpenSettings()
                 },
+                onOpenAiSiteIntel = {
+                    onMenuExpandedChange(false)
+                    viewModel.openAiSiteIntel()
+                },
+                onOpenAiModels = {
+                    onMenuExpandedChange(false)
+                    onOpenAiModels()
+                },
             )
         }
     }
@@ -536,6 +602,8 @@ private fun BrowserOverflowDropdown(
     onOpenVault: () -> Unit,
     onOpenCircuit: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenAiSiteIntel: () -> Unit,
+    onOpenAiModels: () -> Unit,
 ) {
     DropdownMenu(
         expanded = expanded,
@@ -594,6 +662,20 @@ private fun BrowserOverflowDropdown(
             leadingIcon = { Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp)) },
             onClick = onNewTab,
             modifier = Modifier.testTag("menu_new_tab"),
+        )
+        if (activeTab.url.isNotBlank()) {
+            DropdownMenuItem(
+                text = { Text("AI Site Intel & Chat", color = TerminalEmerald) },
+                leadingIcon = { Icon(Icons.Filled.Psychology, contentDescription = null, tint = TerminalEmerald, modifier = Modifier.size(18.dp)) },
+                onClick = onOpenAiSiteIntel,
+                modifier = Modifier.testTag("menu_ai_site_intel"),
+            )
+        }
+        DropdownMenuItem(
+            text = { Text("AI Models & Keys") },
+            leadingIcon = { Icon(Icons.Filled.Key, contentDescription = null, tint = DeepCyan, modifier = Modifier.size(18.dp)) },
+            onClick = onOpenAiModels,
+            modifier = Modifier.testTag("menu_ai_models"),
         )
         DropdownMenuItem(
             text = { Text("Translate Page / Text") },
@@ -959,24 +1041,63 @@ private fun StartPageContent(
                 }
             }
 
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                bookmarkRows.forEach { rowItems ->
+            if (bookmarks.isEmpty()) {
+                Card(
+                    shape = RoundedCornerShape(6.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable { onOpenVault() }
+                        .testTag("empty_bookmarks_card"),
+                ) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        rowItems.forEach { bookmark ->
-                            BookmarkShortcutCard(
-                                bookmark = bookmark,
-                                onClick = { onNavigate(bookmark.url) },
-                                modifier = Modifier.weight(1f),
+                        Icon(
+                            imageVector = Icons.Filled.Bookmarks,
+                            contentDescription = null,
+                            tint = TerminalEmerald,
+                            modifier = Modifier.size(22.dp),
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "No bookmarks saved yet",
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                            Text(
+                                text = "Only your saved bookmarks appear here. Open Vault or tap ★ on any site to pin shortcuts.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        if (rowItems.size == 1) {
-                            Spacer(modifier = Modifier.weight(1f))
+                    }
+                }
+            } else {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    bookmarkRows.forEach { rowItems ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            rowItems.forEach { bookmark ->
+                                BookmarkShortcutCard(
+                                    bookmark = bookmark,
+                                    onClick = { onNavigate(bookmark.url) },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                            if (rowItems.size == 1) {
+                                Spacer(modifier = Modifier.weight(1f))
+                            }
                         }
                     }
                 }

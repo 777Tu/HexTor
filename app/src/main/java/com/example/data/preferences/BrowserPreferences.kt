@@ -7,6 +7,8 @@ import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.ai.AiConfigSerializer
+import com.example.ai.AiConfigState
 import com.example.privacy.SpoofConfig
 import com.example.privacy.SpoofProfile
 import com.example.translate.TranslateLanguage
@@ -26,19 +28,61 @@ enum class RoutingMode(val label: String, val description: String) {
     ),
 }
 
-enum class SearchEngineOption(val label: String, val templateUrl: String) {
-    DUCKDUCKGO("DuckDuckGo", "https://duckduckgo.com/?q=%s"),
-    TORACLE_ONION(
-        "Toracle (.onion search)",
-        "http://toraclexbx3ue32up7wnwkkiqrn3mndh2wvljjej5trspwxv24zzxyid.onion/?q=%s",
+enum class SearchEngineOption(
+    val label: String,
+    val templateUrl: String,
+    val homeUrl: String,
+) {
+    DUCKDUCKGO(
+        label = "DuckDuckGo",
+        templateUrl = "https://duckduckgo.com/?q=%s",
+        homeUrl = "https://duckduckgo.com/",
     ),
     DUCKDUCKGO_ONION(
-        "DuckDuckGo Onion v3",
-        "https://duckduckgogg42xjoc72x3sjasowoarfbgcmvfimaftt6twagswzczad.onion/?q=%s",
+        label = "DuckDuckGo Onion v3",
+        templateUrl = "https://duckduckgogg42xjoc72x3sjasowoarfbgcmvfimaftt6twagswzczad.onion/?q=%s",
+        homeUrl = "https://duckduckgogg42xjoc72x3sjasowoarfbgcmvfimaftt6twagswzczad.onion/",
     ),
-    AHMIA("Ahmia (.onion index)", "https://ahmia.fi/search/?q=%s"),
-    SEARXNG("SearXNG", "https://searx.be/search?q=%s"),
-    CUSTOM("Custom URL", "https://duckduckgo.com/?q=%s"),
+    DEEP_SEARCH(
+        label = "Deep Search (.onion)",
+        templateUrl = "http://search7tdrcvri22rieiwgi5g46qnwsesvnubqav2xakhezv4hjzkkad.onion/?q=%s",
+        homeUrl = "http://search7tdrcvri22rieiwgi5g46qnwsesvnubqav2xakhezv4hjzkkad.onion/",
+    ),
+    TORCH(
+        label = "Torch (.onion)",
+        templateUrl = "http://xmh57jrkl3bjd67wcdh65dnfarhmlf2rt2nssvfz5ep76uvglls6zbyd.onion/search?q=%s",
+        homeUrl = "http://xmh57jrkl3bjd67wcdh65dnfarhmlf2rt2nssvfz5ep76uvglls6zbyd.onion/",
+    ),
+    TOR66(
+        label = "Tor66",
+        templateUrl = "https://www.tor66.net/search?q=%s",
+        homeUrl = "https://www.tor66.net/",
+    ),
+    TORACLE_ONION(
+        label = "Toracle (.onion search)",
+        templateUrl = "http://toraclexbx3ue32up7wnwkkiqrn3mndh2wvljjej5trspwxv24zzxyid.onion/?q=%s",
+        homeUrl = "http://toraclexbx3ue32up7wnwkkiqrn3mndh2wvljjej5trspwxv24zzxyid.onion/",
+    ),
+    ONIONLAND(
+        label = "OnionLand (.onion)",
+        templateUrl = "http://3bbad7fauom4d6sgppalyqddsqbf5u5p56b5k5uk2zxsy3d6ey2jobad.onion/search?q=%s",
+        homeUrl = "http://3bbad7fauom4d6sgppalyqddsqbf5u5p56b5k5uk2zxsy3d6ey2jobad.onion/",
+    ),
+    AHMIA(
+        label = "Ahmia (.onion index)",
+        templateUrl = "https://ahmia.fi/search/?q=%s",
+        homeUrl = "https://ahmia.fi/",
+    ),
+    SEARXNG(
+        label = "SearXNG",
+        templateUrl = "https://searx.be/search?q=%s",
+        homeUrl = "https://searx.be/",
+    ),
+    CUSTOM(
+        label = "Custom URL",
+        templateUrl = "https://duckduckgo.com/?q=%s",
+        homeUrl = "https://duckduckgo.com/",
+    ),
 }
 
 data class BrowserSettings(
@@ -56,6 +100,8 @@ data class BrowserSettings(
     val pageZoomPercent: Int = 100,
     val translateTargetLang: TranslateLanguage = TranslateLanguage.ENGLISH,
     val spoofConfig: SpoofConfig = SpoofConfig(),
+    val aiConfig: AiConfigState = AiConfigState(),
+    val searchShortcutsCleaned: Boolean = false,
 )
 
 class BrowserPreferences(private val context: Context) {
@@ -73,6 +119,13 @@ class BrowserPreferences(private val context: Context) {
         val CUSTOM_SEARCH_URL = stringPreferencesKey("custom_search_url")
         val PAGE_ZOOM_PERCENT = intPreferencesKey("page_zoom_percent")
         val TRANSLATE_LANG = stringPreferencesKey("translate_lang")
+        val SEARCH_SHORTCUTS_CLEANED = booleanPreferencesKey("search_shortcuts_cleaned")
+
+        // BYOK AI Config Keys
+        val AI_MODELS_JSON = stringPreferencesKey("ai_models_json")
+        val AI_ACTIVE_MODEL_ID = stringPreferencesKey("ai_active_model_id")
+        val AI_ROUTE_VIA_TOR = booleanPreferencesKey("ai_route_via_tor")
+        val AI_FLOATING_BUTTON = booleanPreferencesKey("ai_floating_button")
 
         // Spoofing Config Keys
         val SPOOF_ENABLED = booleanPreferencesKey("spoof_enabled")
@@ -103,6 +156,7 @@ class BrowserPreferences(private val context: Context) {
     }
 
     private fun readFromPrefs(prefs: androidx.datastore.preferences.core.Preferences): BrowserSettings {
+        val decodedModels = AiConfigSerializer.decodeModels(prefs[Keys.AI_MODELS_JSON])
         return BrowserSettings(
             routingMode = runCatching {
                 RoutingMode.valueOf(prefs[Keys.ROUTING_MODE] ?: RoutingMode.TOR_SOCKS5.name)
@@ -152,6 +206,13 @@ class BrowserPreferences(private val context: Context) {
                 spoofClientHints = prefs[Keys.SPOOF_CLIENT_HINTS] ?: true,
                 stripJsReferrer = prefs[Keys.STRIP_JS_REFERRER] ?: true,
             ),
+            aiConfig = AiConfigState(
+                models = decodedModels,
+                activeModelId = prefs[Keys.AI_ACTIVE_MODEL_ID],
+                routeAiThroughTor = prefs[Keys.AI_ROUTE_VIA_TOR] ?: false,
+                floatingAiButtonEnabled = prefs[Keys.AI_FLOATING_BUTTON] ?: true,
+            ),
+            searchShortcutsCleaned = prefs[Keys.SEARCH_SHORTCUTS_CLEANED] ?: false,
         )
     }
 
@@ -161,6 +222,7 @@ class BrowserPreferences(private val context: Context) {
         context.browserDataStore.edit { prefs ->
             val next = transform(readFromPrefs(prefs))
             val sc = next.spoofConfig
+            val ai = next.aiConfig
             prefs[Keys.ROUTING_MODE] = next.routingMode.name
             prefs[Keys.USE_EMBEDDED_TOR] = next.useEmbeddedTor
             prefs[Keys.SOCKS_HOST] = next.socksHost
@@ -174,6 +236,15 @@ class BrowserPreferences(private val context: Context) {
             prefs[Keys.CUSTOM_SEARCH_URL] = next.customSearchUrl
             prefs[Keys.PAGE_ZOOM_PERCENT] = next.pageZoomPercent
             prefs[Keys.TRANSLATE_LANG] = next.translateTargetLang.name
+            prefs[Keys.SEARCH_SHORTCUTS_CLEANED] = next.searchShortcutsCleaned
+            prefs[Keys.AI_MODELS_JSON] = AiConfigSerializer.encodeModels(ai.models)
+            if (ai.activeModelId != null) {
+                prefs[Keys.AI_ACTIVE_MODEL_ID] = ai.activeModelId
+            } else {
+                prefs.remove(Keys.AI_ACTIVE_MODEL_ID)
+            }
+            prefs[Keys.AI_ROUTE_VIA_TOR] = ai.routeAiThroughTor
+            prefs[Keys.AI_FLOATING_BUTTON] = ai.floatingAiButtonEnabled
             prefs[Keys.SPOOF_ENABLED] = sc.enabled
             prefs[Keys.SPOOF_PROFILE] = sc.profile.name
             prefs[Keys.SPOOF_CUSTOM_DEVICE_NAME] = sc.customDeviceName

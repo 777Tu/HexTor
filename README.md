@@ -11,21 +11,6 @@ Unfiltered Android Tor browser powered by an embedded Tor daemon, a native C++17
 - Chrome-style Web Inspector (Console, DOM, Network, Storage, Spoof & Picker)
 - Built-in page & text translation, vault bookmarks, burner temp mail, and ghost mode
 
-## Build & Releases
-
-- **Debug APK (CI automatic):** Runs on pushes and pull requests to build `HexTor-debug.apk`.
-- **Final Release APK & Play Store AAB (on demand):**
-  1. Open **Actions -> HexTor Android Build & Release -> Run workflow**.
-  2. Keep `build_type = release` (or push a version tag such as `v1.0.0`).
-  3. Download the signed `HexTor-*-release.apk` and `HexTor-*-playstore.aab` directly from the repository **Releases** page.
-
-### Play Store Upload Signing Secrets
-
-Before uploading `.aab` updates to Google Play Console, add these Repository Secrets in **Settings -> Secrets and variables -> Actions**:
-
-- `KEYSTORE_BASE64`: Base64-encoded `.jks` upload keystore (with key alias `upload`)
-- `STORE_PASSWORD`: Keystore password
-- `KEY_PASSWORD`: Key password
 
 ### Local Gradle Commands
 

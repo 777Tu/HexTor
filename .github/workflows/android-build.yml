@@ -155,6 +155,7 @@ jobs:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
         run: |
           if [ ! -f debug.keystore ] && [ -f debug.keystore.base64 ]; then
             base64 -d debug.keystore.base64 > debug.keystore
@@ -165,11 +166,31 @@ jobs:
               -dname "CN=Android Debug,O=Android,C=US"
           fi
 
-          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
-            echo "$KEYSTORE_BASE64" | base64 -d > my-upload-key.jks
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ]; then
+            EFFECTIVE_KEY_PASS="${KEY_PASSWORD:-$STORE_PASSWORD}"
+            printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > my-upload-key.jks
+
+            SOURCE_ALIAS="$KEY_ALIAS"
+            if [ -z "$SOURCE_ALIAS" ]; then
+              SOURCE_ALIAS="$(keytool -list -keystore my-upload-key.jks -storepass "$STORE_PASSWORD" | awk -F', ' '/PrivateKeyEntry/{print $1}' | head -n 1 | xargs)"
+            fi
+            if [ -z "$SOURCE_ALIAS" ]; then
+              echo "Could not determine key alias inside KEYSTORE_BASE64. Set the KEY_ALIAS secret (e.g. hextort-key)."
+              exit 1
+            fi
+            if [ "$SOURCE_ALIAS" != "upload" ]; then
+              keytool -changealias -keystore my-upload-key.jks \
+                -alias "$SOURCE_ALIAS" -destalias upload \
+                -storepass "$STORE_PASSWORD" -keypass "$EFFECTIVE_KEY_PASS"
+            fi
+
             echo "STORE_PASSWORD=$STORE_PASSWORD" >> "$GITHUB_ENV"
-            echo "KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=$EFFECTIVE_KEY_PASS" >> "$GITHUB_ENV"
             echo "RELEASE_SIGNING_MODE=permanent-secret-keystore" >> "$GITHUB_ENV"
+            {
+              echo "### Signing Notice"
+              echo "Signed with permanent release keystore secret (source alias: \`$SOURCE_ALIAS\`). Future updates signed with this same keystore will install directly over previous releases without uninstalling."
+            } >> "$GITHUB_STEP_SUMMARY"
           else
             TEMP_PASS="hextor_ci_$(date +%s)"
             keytool -genkeypair -v -keystore my-upload-key.jks \
@@ -181,8 +202,7 @@ jobs:
             echo "RELEASE_SIGNING_MODE=ephemeral-ci-keystore" >> "$GITHUB_ENV"
             {
               echo "### Signing Notice"
-              echo "Built using a temporary CI keystore because \`KEYSTORE_BASE64\`, \`STORE_PASSWORD\`, and \`KEY_PASSWORD\` secrets are not set yet."
-              echo "Before uploading to Google Play Store, add those three Repository Secrets so every Play Store update shares the same upload key."
+              echo "Built using a temporary CI keystore because \`KEYSTORE_BASE64\` and \`STORE_PASSWORD\` secrets are not set yet. Users will have to uninstall previous APKs until permanent secrets are configured."
             } >> "$GITHUB_STEP_SUMMARY"
           fi
 
